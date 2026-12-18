@@ -1,9 +1,13 @@
 package com.activebook.autoclick.app.core
 
+import com.activebook.autoclick.app.domain.geometry.ScrollGeometry
 import com.activebook.autoclick.app.domain.geometry.ScreenPoint
+import com.activebook.autoclick.app.domain.geometry.Swipe
+import com.activebook.autoclick.app.domain.model.ClickerAction
 import com.activebook.autoclick.app.domain.model.ClickerConfig
 import com.activebook.autoclick.app.domain.model.ClickerState
 import com.activebook.autoclick.app.domain.model.FailureReason
+import com.activebook.autoclick.app.domain.model.ScrollDirection
 import com.activebook.autoclick.app.domain.model.TapTarget
 import com.activebook.autoclick.app.domain.model.TapOutcome
 import com.activebook.autoclick.app.domain.model.TapResult
@@ -18,7 +22,8 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Owns the tap loop: who is running, at which cell, at what interval, and what happened last.
+ * Owns the action loop: who is running, what each repeat does (a tap at a target, or a swipe
+ * scroll in a direction), at what interval, and what happened last.
  *
  * Concurrency model
  * - Start/stop/pause/resume/apply-config are called from the main thread (UI, notification,
@@ -47,7 +52,10 @@ class ClickerCoordinator(
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
 
-    /** Emitted once per delivered tap, with the exact point that was tapped. */
+    /**
+     * Emitted once per delivered action: the exact point that was tapped, or — in scroll mode —
+     * where the swipe started. Drives the bubble's countdown ring and the flash marker.
+     */
     val tapEvents: SharedFlow<ScreenPoint> = _tapEvents.asSharedFlow()
 
     private var ticker: Ticker? = null
@@ -57,6 +65,10 @@ class ClickerCoordinator(
      * points therefore travel through the identical resolver, guard checks included.
      */
     private var sessionTarget: TapTarget = TapTarget.CenterCell
+    /** Frozen at Start: a live run never switches between tapping and scrolling. */
+    private var sessionAction: ClickerAction = ClickerAction.TAP
+    /** Re-resolved on every tick; [applyConfig] may change it mid-run, taking effect next tick. */
+    private var sessionDirection: ScrollDirection = ClickerConfig.DEFAULT_SCROLL_DIRECTION
     private var sessionIntervalMs = ClickerConfig.DEFAULT_INTERVAL_MS
     private var sessionBudget = ClickerConfig.DEFAULT_STOP_AFTER_TAPS
     private var startedAtUptime = 0L
@@ -96,16 +108,26 @@ class ClickerCoordinator(
                 return
             }
 
-            val target = config.target.resolveIn(area)
             val overlay = guard
-            if (overlay != null && overlay.overlaps(target)) {
-                failLocked(FailureReason.TARGET_COVERED_BY_BUBBLE)
-                return
+            if (config.isScrolling) {
+                val swipe = ScrollGeometry.swipeFor(config.scrollDirection, area)
+                if (overlay != null && overlay.overlapsSwipe(swipe.from, swipe.to)) {
+                    failLocked(FailureReason.TARGET_COVERED_BY_BUBBLE)
+                    return
+                }
+            } else {
+                val target = config.target.resolveIn(area)
+                if (overlay != null && overlay.overlaps(target)) {
+                    failLocked(FailureReason.TARGET_COVERED_BY_BUBBLE)
+                    return
+                }
             }
 
             generation += 1
             val sessionGeneration = generation
             sessionTarget = config.target
+            sessionAction = config.action
+            sessionDirection = config.scrollDirection
             sessionIntervalMs = config.intervalMs
             sessionBudget = config.stopAfterTaps
             startedAtUptime = clock()
@@ -177,8 +199,10 @@ class ClickerCoordinator(
 
     /**
      * Applies new settings to a live session. Changing the interval rebuilds the ticker (which
-     * re-anchors, so the new period takes effect on the next tick); changing the target — a cell
-     * or an exact point — is picked up by the next tick automatically. Counters are preserved.
+     * re-anchors, so the new period takes effect on the next tick); changing the target — a cell,
+     * an exact point, or the scroll direction — is picked up by the next tick automatically.
+     * [ClickerConfig.action] is **never** changed under a running session: the action is chosen
+     * while idle and frozen at Start. Counters are preserved.
      */
     fun applyConfig(config: ClickerConfig) {
         synchronized(lock) {
@@ -186,6 +210,8 @@ class ClickerCoordinator(
             if (ticker == null) {
                 // Not running (or paused): the next start() uses the latest config anyway.
                 sessionTarget = newTarget
+                sessionAction = config.action
+                sessionDirection = config.scrollDirection
                 sessionIntervalMs = config.intervalMs
                 sessionBudget = config.stopAfterTaps
                 if (paused && sessionBudget > 0 && tapCount.get() >= sessionBudget.toLong()) {
@@ -195,15 +221,17 @@ class ClickerCoordinator(
             }
             sessionBudget = config.stopAfterTaps
             // Lowering the budget under a session that already spent it ends the session now,
-            // rather than delivering one more tap the user just said they did not want.
+            // rather than delivering one more action the user just said they did not want.
             if (sessionBudget > 0 && tapCount.get() >= sessionBudget.toLong()) {
                 finishLocked()
                 return
             }
 
             // Retargeting needs no new ticker: the next tick resolves the new target itself,
-            // whether it moved a cell or moved to an exact pixel. Only the interval re-anchors.
+            // whether it moved a cell, moved to an exact pixel, or turned to a new direction.
+            // The action itself stays frozen: a live run cannot turn from tapping to scrolling.
             sessionTarget = newTarget
+            sessionDirection = config.scrollDirection
             if (config.intervalMs == sessionIntervalMs) {
                 return
             }
@@ -271,7 +299,7 @@ class ClickerCoordinator(
             return
         }
 
-        var target: ScreenPoint? = null
+        var plan: GesturePlan? = null
         synchronized(lock) {
             if (sessionGeneration != generation) return
 
@@ -281,13 +309,25 @@ class ClickerCoordinator(
                 return
             }
 
-            val point = sessionTarget.resolveIn(area)
             val overlay = guard
-            if (overlay != null && overlay.overlaps(point)) {
-                skippedTicks.incrementAndGet()
-                lastOutcome = TapOutcome.SKIPPED_BY_BUBBLE
-                publishRunningLocked()
-                return
+            val gesture = if (sessionAction == ClickerAction.SCROLL) {
+                val swipe = ScrollGeometry.swipeFor(sessionDirection, area)
+                if (overlay != null && overlay.overlapsSwipe(swipe.from, swipe.to)) {
+                    skippedTicks.incrementAndGet()
+                    lastOutcome = TapOutcome.SKIPPED_BY_BUBBLE
+                    publishRunningLocked()
+                    return
+                }
+                GesturePlan.Slide(swipe)
+            } else {
+                val point = sessionTarget.resolveIn(area)
+                if (overlay != null && overlay.overlaps(point)) {
+                    skippedTicks.incrementAndGet()
+                    lastOutcome = TapOutcome.SKIPPED_BY_BUBBLE
+                    publishRunningLocked()
+                    return
+                }
+                GesturePlan.Press(point)
             }
 
             if (!inFlight.compareAndSet(false, true)) {
@@ -296,13 +336,25 @@ class ClickerCoordinator(
                 publishRunningLocked()
                 return
             }
-            target = point
+            plan = gesture
         }
 
-        val point = target ?: return
+        val gesture = plan ?: return
         val accepted = try {
-            sink.tap(point.x, point.y, TAP_DURATION_MS) { result ->
-                onTapResult(sessionGeneration, point, result)
+            when (gesture) {
+                is GesturePlan.Press -> sink.tap(gesture.point.x, gesture.point.y, TAP_DURATION_MS) { result ->
+                    onTapResult(sessionGeneration, gesture.point, result)
+                }
+                is GesturePlan.Slide -> sink.swipe(
+                    gesture.swipe.from.x,
+                    gesture.swipe.from.y,
+                    gesture.swipe.to.x,
+                    gesture.swipe.to.y,
+                    ScrollGeometry.SWIPE_DURATION_MS,
+                ) { result ->
+                    // The flash ring marks where the swipe began (DESIGN §8.3).
+                    onTapResult(sessionGeneration, gesture.swipe.from, result)
+                }
             }
         } catch (error: RuntimeException) {
             false
@@ -320,7 +372,10 @@ class ClickerCoordinator(
         }
     }
 
-    /** Arrives on the main thread from the accessibility gesture callback. */
+    /**
+     * Arrives on the main thread from the accessibility gesture callback. [point] is the tap point,
+     * or the swipe's start point in scroll mode.
+     */
     private fun onTapResult(sessionGeneration: Long, point: ScreenPoint, result: TapResult) {
         synchronized(lock) {
             // A stale callback must not clear the in-flight flag of the *new* session.
@@ -333,8 +388,8 @@ class ClickerCoordinator(
                     lastOutcome = TapOutcome.DELIVERED
                     lastTapAtUptime = clock()
                     _tapEvents.tryEmit(point)
-                    // The budget is counted in *delivered* taps, not ticks: a skipped tick must not
-                    // push the finish line, or the run would end short of what the user asked for.
+                    // The budget counts *delivered* actions (taps or scrolls), not ticks: a skipped
+                    // tick must not push the finish line, or the run would end short of the ask.
                     if (sessionBudget > 0 && tapCount.get() >= sessionBudget.toLong()) {
                         finishLocked()
                     } else {
@@ -351,7 +406,7 @@ class ClickerCoordinator(
         }
     }
 
-    /** Ends a session because it reached its tap budget. The counters survive in [ClickerState.Finished]. */
+    /** Ends a session because it reached its action budget. The counters survive in [ClickerState.Finished]. */
     private fun finishLocked() {
         val oldTicker = ticker
         ticker = null
@@ -386,6 +441,12 @@ class ClickerCoordinator(
             lastTapAtUptime = lastTapAtUptime,
             paused = paused,
         )
+    }
+
+    /** What one tick resolved to: a tap point, or a swipe segment. */
+    private sealed interface GesturePlan {
+        data class Press(val point: ScreenPoint) : GesturePlan
+        data class Slide(val swipe: Swipe) : GesturePlan
     }
 
     companion object {

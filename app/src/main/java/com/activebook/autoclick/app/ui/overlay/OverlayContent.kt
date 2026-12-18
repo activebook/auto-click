@@ -52,8 +52,12 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.text.font.FontWeight
+import com.activebook.autoclick.app.domain.model.ClickerAction
 import com.activebook.autoclick.app.domain.model.ClickerConfig
+import com.activebook.autoclick.app.domain.model.ScrollDirection
+import com.activebook.autoclick.app.ui.components.ActionSwitch
 import com.activebook.autoclick.app.ui.components.CloseGlyph
+import com.activebook.autoclick.app.ui.components.DirectionRow
 import com.activebook.autoclick.app.ui.components.EyeOffGlyph
 import com.activebook.autoclick.app.ui.components.NineGrid
 import com.activebook.autoclick.app.ui.components.HandGlyph
@@ -95,6 +99,7 @@ fun BubbleContent(
     running: Boolean,
     paused: Boolean,
     finished: Boolean,
+    scrolling: Boolean,
     intervalMs: Long,
     tapCount: Long,
     onDragStart: (Float, Float) -> Unit,
@@ -213,8 +218,9 @@ fun BubbleContent(
             .semantics {
                 contentDescription = when {
                     paused -> "AutoClick is paused. Tap to open controls."
+                    running && scrolling -> "AutoClick is scrolling. Tap to open controls."
                     running -> "AutoClick is tapping. Tap to open controls."
-                    finished -> "AutoClick finished its tap budget. Tap to open controls."
+                    finished -> "AutoClick finished its budget. Tap to open controls."
                     else -> "AutoClick is idle. Tap to open controls."
                 }
             },
@@ -327,12 +333,17 @@ fun PanelContent(
     onCollapse: () -> Unit,
     onOpenApp: () -> Unit,
     onSelectCell: (Int) -> Unit,
+    onActionSelected: (ClickerAction) -> Unit,
+    onScrollDirection: (ScrollDirection) -> Unit,
     onIntervalChange: (Int) -> Unit,
 ) {
     if (mode == PanelMode.SETTINGS) {
         SettingsPanel(
             config = config,
+            running = running,
             onSelectCell = onSelectCell,
+            onActionSelected = onActionSelected,
+            onScrollDirection = onScrollDirection,
             onIntervalChange = onIntervalChange,
             onDone = onToggleSettings,
             onOpenApp = onOpenApp,
@@ -355,7 +366,12 @@ fun PanelContent(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 PanelButton(
-                    description = if (running) "Stop tapping" else "Start tapping",
+                    description = when {
+                        running && config.isScrolling -> "Stop scrolling"
+                        running -> "Stop tapping"
+                        config.isScrolling -> "Start scrolling"
+                        else -> "Start tapping"
+                    },
                     containerColor = if (running) {
                         MaterialTheme.colorScheme.error
                     } else {
@@ -437,7 +453,10 @@ private fun PanelButton(
 @Composable
 private fun SettingsPanel(
     config: ClickerConfig,
+    running: Boolean,
     onSelectCell: (Int) -> Unit,
+    onActionSelected: (ClickerAction) -> Unit,
+    onScrollDirection: (ScrollDirection) -> Unit,
     onIntervalChange: (Int) -> Unit,
     onDone: () -> Unit,
     onOpenApp: () -> Unit,
@@ -504,22 +523,44 @@ private fun SettingsPanel(
                 }
             }
 
-            Text(
-                text = "Target cell",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            // The same persisted action as the app's Status switch; locked while running.
+            ActionSwitch(
+                selected = config.action,
+                onSelect = onActionSelected,
+                enabled = !running,
+                height = 36.dp,
             )
-            // An exact point is drawn as a pin rather than snapped to the nearest cell: the grid
-            // here is the only thing that can change the target mid-run, and tapping a cell is
-            // the documented way back to coarse aiming.
-            NineGrid(
-                selectedIndex = config.cellIndex,
-                onSelect = onSelectCell,
-                pointMarker = if (config.isExactPoint) config.point else null,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(150.dp),
-            )
+
+            if (config.isScrolling) {
+                Text(
+                    text = "Direction",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                // A running scroll session picks up a new direction on its next tick.
+                DirectionRow(
+                    selected = config.scrollDirection,
+                    onSelect = onScrollDirection,
+                    enabled = true,
+                )
+            } else {
+                Text(
+                    text = "Target cell",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                // An exact point is drawn as a pin rather than snapped to the nearest cell: the grid
+                // here is the only thing that can change the target mid-run, and tapping a cell is
+                // the documented way back to coarse aiming.
+                NineGrid(
+                    selectedIndex = config.cellIndex,
+                    onSelect = onSelectCell,
+                    pointMarker = if (config.isExactPoint) config.point else null,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(150.dp),
+                )
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),

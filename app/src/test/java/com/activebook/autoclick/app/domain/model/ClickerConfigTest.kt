@@ -52,4 +52,52 @@ class ClickerConfigTest {
         val config = ClickerConfig.ofSeconds(4, 1, 300, true, true)
         assertEquals(300, config.copy(cellIndex = 0).stopAfterTaps)
     }
+
+    @Test
+    fun `defaults to tapping and scrolling down`() {
+        assertEquals(ClickerAction.TAP, ClickerConfig.Default.action)
+        assertEquals(ScrollDirection.DOWN, ClickerConfig.Default.scrollDirection)
+        assertFalse(ClickerConfig.Default.isScrolling)
+
+        val plain = ClickerConfig.of(4, 1000L, 0, true, true)
+        assertEquals(ClickerAction.TAP, plain.action)
+        assertEquals(ScrollDirection.DOWN, plain.scrollDirection)
+
+        val fromSeconds = ClickerConfig.ofSeconds(4, 1, 0, true, true)
+        assertEquals(ClickerAction.TAP, fromSeconds.action)
+        assertEquals(ScrollDirection.DOWN, fromSeconds.scrollDirection)
+    }
+
+    @Test
+    fun `factories pass the action and scroll direction through`() {
+        val direct = ClickerConfig.of(
+            4, 2000L, 0, true, true,
+            action = ClickerAction.SCROLL,
+            scrollDirection = ScrollDirection.LEFT,
+        )
+        assertEquals(ClickerAction.SCROLL, direct.action)
+        assertEquals(ScrollDirection.LEFT, direct.scrollDirection)
+        assertTrue(direct.isScrolling)
+
+        val fromSeconds = ClickerConfig.ofSeconds(
+            4, 2, 0, true, true,
+            action = ClickerAction.SCROLL,
+            scrollDirection = ScrollDirection.UP,
+        )
+        assertEquals(ClickerAction.SCROLL, fromSeconds.action)
+        assertEquals(ScrollDirection.UP, fromSeconds.scrollDirection)
+        assertEquals(2000L, fromSeconds.intervalMs)
+    }
+
+    @Test
+    fun `copy keeps the action and direction unless they are changed`() {
+        val config = ClickerConfig.ofSeconds(
+            4, 1, 0, true, true,
+            action = ClickerAction.SCROLL,
+            scrollDirection = ScrollDirection.RIGHT,
+        )
+        val copied = config.copy(cellIndex = 0)
+        assertEquals(ClickerAction.SCROLL, copied.action)
+        assertEquals(ScrollDirection.RIGHT, copied.scrollDirection)
+    }
 }

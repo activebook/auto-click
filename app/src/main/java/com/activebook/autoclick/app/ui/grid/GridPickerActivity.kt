@@ -37,6 +37,7 @@ import com.activebook.autoclick.app.AutoClickApplication
 import com.activebook.autoclick.app.domain.geometry.RelativePoint
 import com.activebook.autoclick.app.domain.geometry.ScreenPoint
 import com.activebook.autoclick.app.domain.geometry.ScreenRect
+import com.activebook.autoclick.app.domain.model.ClickerAction
 import com.activebook.autoclick.app.domain.model.ClickerConfig
 import com.activebook.autoclick.app.domain.model.TargetMode
 import com.activebook.autoclick.app.ui.components.NineGrid
@@ -104,6 +105,10 @@ class GridPickerActivity : ComponentActivity() {
                     flashOnTap = current.flashOnTap,
                     targetMode = mode,
                     point = point ?: current.point,
+                    // The pickers belong to Where to tap: picking a cell or a spot always makes
+                    // Tap the action (set here too, so a slow DataStore write cannot race it).
+                    action = ClickerAction.TAP,
+                    scrollDirection = current.scrollDirection,
                 ),
             )
             finish()

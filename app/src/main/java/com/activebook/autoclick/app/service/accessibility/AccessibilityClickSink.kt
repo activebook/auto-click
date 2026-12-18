@@ -11,7 +11,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Thin adapter between [com.activebook.autoclick.app.core.ClickerCoordinator] and the
- * accessibility gesture API. It does exactly one thing: inject one tap, report one result.
+ * accessibility gesture API. It does exactly one thing: inject one gesture (a tap or a swipe),
+ * report one result.
  *
  * All work happens on the main thread, because [AccessibilityService.dispatchGesture] and its
  * callback are main-thread APIs.
@@ -37,14 +38,46 @@ class AccessibilityClickSink(service: AccessibilityService) : ClickSink {
         onResult: (TapResult) -> Unit,
     ): Boolean {
         val service = serviceReference ?: return false
-        mainHandler.post { dispatch(service, x, y, durationMs, onResult) }
+        mainHandler.post {
+            if (!isValidPoint(x, y)) {
+                onResult(TapResult.CANCELLED)
+                return@post
+            }
+            // A stationary path is a press-and-hold for `durationMs`: a tap, not a long press.
+            val path = Path().apply { moveTo(x, y) }
+            dispatch(service, path, durationMs, onResult)
+        }
+        return true
+    }
+
+    override fun swipe(
+        fromX: Float,
+        fromY: Float,
+        toX: Float,
+        toY: Float,
+        durationMs: Long,
+        onResult: (TapResult) -> Unit,
+    ): Boolean {
+        val service = serviceReference ?: return false
+        mainHandler.post {
+            if (!isValidPoint(fromX, fromY) || !isValidPoint(toX, toY)) {
+                onResult(TapResult.CANCELLED)
+                return@post
+            }
+            // A moving path with one stroke is a linear swipe: the system interpolates the
+            // pointer along it over `durationMs`, exactly like a finger drag.
+            val path = Path().apply {
+                moveTo(fromX, fromY)
+                lineTo(toX, toY)
+            }
+            dispatch(service, path, durationMs, onResult)
+        }
         return true
     }
 
     private fun dispatch(
         service: AccessibilityService,
-        x: Float,
-        y: Float,
+        path: Path,
         durationMs: Long,
         onResult: (TapResult) -> Unit,
     ) {
@@ -58,11 +91,6 @@ class AccessibilityClickSink(service: AccessibilityService) : ClickSink {
             if (reported.compareAndSet(false, true)) onResult(result)
         }
 
-        if (!x.isFinite() || !y.isFinite() || x < 0f || y < 0f) {
-            report(TapResult.CANCELLED)
-            return
-        }
-
         val callback = object : AccessibilityService.GestureResultCallback() {
             override fun onCompleted(gestureDescription: GestureDescription?) {
                 report(TapResult.DELIVERED)
@@ -74,8 +102,6 @@ class AccessibilityClickSink(service: AccessibilityService) : ClickSink {
         }
 
         val accepted = try {
-            // A stationary path is a press-and-hold for `durationMs`: a tap, not a long press.
-            val path = Path().apply { moveTo(x, y) }
             val stroke = GestureDescription.StrokeDescription(
                 path,
                 0L,
@@ -90,6 +116,9 @@ class AccessibilityClickSink(service: AccessibilityService) : ClickSink {
         // dispatchGesture returns false when another gesture is still in progress.
         if (!accepted) report(TapResult.CANCELLED)
     }
+
+    private fun isValidPoint(x: Float, y: Float): Boolean =
+        x.isFinite() && y.isFinite() && x >= 0f && y >= 0f
 
     private companion object {
         const val MIN_STROKE_MS = 20L

@@ -98,12 +98,12 @@ object Permissions {
         /** The Accessibility list was asked to scroll to our row and pulse it. */
         HIGHLIGHTED,
 
-        /** Only the plain list could be opened; the user has to find "AutoClick taps" himself. */
+        /** Only the plain list could be opened; the user has to find "AutoClick" himself. */
         LIST,
     }
 
     /**
-     * Opens Accessibility with the "AutoClick taps" row revealed and highlighted.
+     * Opens Accessibility with the "AutoClick" row revealed and highlighted.
      *
      * This is the mechanism apps like Scroll X use, and it needs no permission at all: Settings'
      * accessibility list is an ordinary exported activity, and it accepts a *fragment arguments*

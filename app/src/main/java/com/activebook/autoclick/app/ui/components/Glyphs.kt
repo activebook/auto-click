@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.unit.dp
+import com.activebook.autoclick.app.domain.model.ScrollDirection
 
 /**
  * Icon set drawn on a Canvas instead of shipping an icon dependency or scaled bitmap assets.
@@ -141,6 +142,53 @@ fun CloseGlyph(color: Color, modifier: Modifier = Modifier) {
             strokeWidth = stroke,
             cap = StrokeCap.Round,
         )
+    }
+}
+
+/**
+ * A simple right-pointing arrow, rotated to [direction]. Drawn pointing right and rotated in 90°
+ * steps so every direction shares the same stroke weight and proportions.
+ */
+@Composable
+fun ArrowGlyph(
+    color: Color,
+    direction: ScrollDirection,
+    modifier: Modifier = Modifier,
+) {
+    val degrees = when (direction) {
+        ScrollDirection.RIGHT -> 0f
+        ScrollDirection.DOWN -> 90f
+        ScrollDirection.LEFT -> 180f
+        ScrollDirection.UP -> 270f
+    }
+    Canvas(modifier = modifier.size(20.dp)) {
+        val stroke = size.minDimension * 0.12f
+        val midY = size.height * 0.5f
+        val tipX = size.width * 0.84f
+        val shaftStartX = size.width * 0.14f
+        rotate(degrees = degrees, pivot = Offset(size.width / 2f, size.height / 2f)) {
+            drawLine(
+                color = color,
+                start = Offset(shaftStartX, midY),
+                end = Offset(tipX, midY),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round,
+            )
+            drawLine(
+                color = color,
+                start = Offset(size.width * 0.56f, size.height * 0.24f),
+                end = Offset(tipX, midY),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round,
+            )
+            drawLine(
+                color = color,
+                start = Offset(size.width * 0.56f, size.height * 0.76f),
+                end = Offset(tipX, midY),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round,
+            )
+        }
     }
 }
 

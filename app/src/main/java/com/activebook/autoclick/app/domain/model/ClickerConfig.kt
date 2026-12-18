@@ -14,7 +14,7 @@ import com.activebook.autoclick.app.domain.geometry.RelativePoint
 data class ClickerConfig(
     val cellIndex: Int,
     val intervalMs: Long,
-    /** Stop by itself after this many delivered taps. 0 means "until the user stops it". */
+    /** Stop by itself after this many delivered actions (taps or scrolls). 0 means "until stopped". */
     val stopAfterTaps: Int,
     val hapticOnTap: Boolean,
     val flashOnTap: Boolean,
@@ -22,10 +22,16 @@ data class ClickerConfig(
     val targetMode: TargetMode = TargetMode.CELL,
     /** Only meaningful when [targetMode] is POINT. Stored as a fraction so it survives rotation. */
     val point: RelativePoint = RelativePoint.Center,
+    /** One repeat of the loop: a tap at the target, or a swipe scroll in [scrollDirection]. */
+    val action: ClickerAction = ClickerAction.TAP,
+    /** Only meaningful when [action] is SCROLL: the direction the page moves. */
+    val scrollDirection: ScrollDirection = ScrollDirection.DOWN,
 ) {
     val intervalSeconds: Int get() = (intervalMs / MS_PER_SECOND).toInt()
 
     val isExactPoint: Boolean get() = targetMode == TargetMode.POINT
+
+    val isScrolling: Boolean get() = action == ClickerAction.SCROLL
 
     /** The target this config describes, in the form the engine resolves per tick. */
     val target: TapTarget get() = TapTarget(targetMode, cellIndex, point)
@@ -48,6 +54,8 @@ data class ClickerConfig(
         const val MAX_STOP_AFTER_TAPS = 100_000
         const val DEFAULT_STOP_AFTER_TAPS = NO_TAP_BUDGET
 
+        val DEFAULT_SCROLL_DIRECTION = ScrollDirection.DOWN
+
         val Default = ClickerConfig(
             cellIndex = DEFAULT_CELL_INDEX,
             intervalMs = DEFAULT_INTERVAL_MS,
@@ -56,6 +64,8 @@ data class ClickerConfig(
             flashOnTap = true,
             targetMode = TargetMode.CELL,
             point = RelativePoint.Center,
+            action = ClickerAction.TAP,
+            scrollDirection = DEFAULT_SCROLL_DIRECTION,
         )
 
         /** Clamps every field, so no caller can create a config the engine cannot honour. */
@@ -67,6 +77,8 @@ data class ClickerConfig(
             flashOnTap: Boolean,
             targetMode: TargetMode = TargetMode.CELL,
             point: RelativePoint = RelativePoint.Center,
+            action: ClickerAction = ClickerAction.TAP,
+            scrollDirection: ScrollDirection = DEFAULT_SCROLL_DIRECTION,
         ): ClickerConfig = ClickerConfig(
             cellIndex = cellIndex.coerceIn(0, GridGeometry.CELL_COUNT - 1),
             intervalMs = intervalMs.coerceIn(MIN_INTERVAL_MS, MAX_INTERVAL_MS),
@@ -77,6 +89,8 @@ data class ClickerConfig(
             // Clamped in RelativePoint's factory, so a stale or hand-written fraction cannot aim
             // at a pixel outside the screen.
             point = RelativePoint.of(point.x, point.y),
+            action = action,
+            scrollDirection = scrollDirection,
         )
 
         fun ofSeconds(
@@ -87,6 +101,8 @@ data class ClickerConfig(
             flashOnTap: Boolean,
             targetMode: TargetMode = TargetMode.CELL,
             point: RelativePoint = RelativePoint.Center,
+            action: ClickerAction = ClickerAction.TAP,
+            scrollDirection: ScrollDirection = DEFAULT_SCROLL_DIRECTION,
         ): ClickerConfig = of(
             cellIndex = cellIndex,
             intervalMs = intervalSeconds.toLong() * MS_PER_SECOND,
@@ -95,6 +111,8 @@ data class ClickerConfig(
             flashOnTap = flashOnTap,
             targetMode = targetMode,
             point = point,
+            action = action,
+            scrollDirection = scrollDirection,
         )
     }
 }

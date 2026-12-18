@@ -30,7 +30,7 @@ enum class FailureReason {
 /** Single source of truth for the bubble, the notification and the settings screen. */
 sealed interface ClickerState {
 
-    /** Not tapping. Either never started, or stopped by the user. */
+    /** Not running. Either never started, or stopped by the user. */
     data object Idle : ClickerState
 
     data class Running(
@@ -43,7 +43,7 @@ sealed interface ClickerState {
     ) : ClickerState
 
     /**
-     * The session ended by itself because it reached the tap budget. Distinct from [Idle] so the
+     * The session ended by itself because it reached its action budget. Distinct from [Idle] so the
      * bubble can say "DONE" and the counter stays visible instead of silently reading "OFF".
      */
     data class Finished(

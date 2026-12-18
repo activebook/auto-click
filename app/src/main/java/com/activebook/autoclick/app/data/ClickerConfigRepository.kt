@@ -12,7 +12,9 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.activebook.autoclick.app.domain.geometry.RelativePoint
+import com.activebook.autoclick.app.domain.model.ClickerAction
 import com.activebook.autoclick.app.domain.model.ClickerConfig
+import com.activebook.autoclick.app.domain.model.ScrollDirection
 import com.activebook.autoclick.app.domain.model.TargetMode
 import java.io.IOException
 import kotlinx.coroutines.flow.Flow
@@ -25,8 +27,8 @@ private val Context.clickerDataStore: DataStore<Preferences> by preferencesDataS
 data class OverlayPosition(val x: Int, val y: Int)
 
 /**
- * Persists the user's target (a cell, or an exact point as a fraction of the screen), the interval
- * and preferences, plus the floating bubble position.
+ * Persists the user's action (tap or scroll), target (a cell, an exact point as a fraction of the
+ * screen, or a scroll direction), the interval and preferences, plus the floating bubble position.
  *
  * Every read goes through [ClickerConfig.of], so a malformed or partially written store can
  * never produce an invalid interval or an out-of-range cell.
@@ -72,6 +74,8 @@ class ClickerConfigRepository(context: Context) {
             preferences[Keys.STOP_AFTER_TAPS] = config.stopAfterTaps
             preferences[Keys.HAPTIC] = config.hapticOnTap
             preferences[Keys.FLASH] = config.flashOnTap
+            preferences[Keys.ACTION] = config.action.name
+            preferences[Keys.SCROLL_DIRECTION] = config.scrollDirection.name
         }
     }
 
@@ -97,6 +101,13 @@ class ClickerConfigRepository(context: Context) {
         stopAfterTaps = this[Keys.STOP_AFTER_TAPS] ?: ClickerConfig.DEFAULT_STOP_AFTER_TAPS,
         hapticOnTap = this[Keys.HAPTIC] ?: true,
         flashOnTap = this[Keys.FLASH] ?: true,
+        // Unknown or missing falls back to the 1.6.x behaviour: tap, and scroll down if switched.
+        action = this[Keys.ACTION]?.let { stored ->
+            ClickerAction.entries.firstOrNull { it.name == stored }
+        } ?: ClickerAction.TAP,
+        scrollDirection = this[Keys.SCROLL_DIRECTION]?.let { stored ->
+            ScrollDirection.entries.firstOrNull { it.name == stored }
+        } ?: ClickerConfig.DEFAULT_SCROLL_DIRECTION,
     )
 
     private object Keys {
@@ -111,5 +122,7 @@ class ClickerConfigRepository(context: Context) {
         val BUBBLE_X = intPreferencesKey("bubble_x")
         val BUBBLE_Y = intPreferencesKey("bubble_y")
         val HAND_VISIBLE = booleanPreferencesKey("hand_visible")
+        val ACTION = stringPreferencesKey("action")
+        val SCROLL_DIRECTION = stringPreferencesKey("scroll_direction")
     }
 }

@@ -1,6 +1,6 @@
 # AutoClick — Technical Reference
 
-**Version 1.6.6** · `com.activebook.autoclick.app` · `minSdk 26` / `targetSdk 36` / `compileSdk 36`
+**Version 1.7.0** · `com.activebook.autoclick.app` · `minSdk 26` / `targetSdk 36` / `compileSdk 36`
 
 Everything an engineer needs to build, change, or debug this app: stack, architecture, the timing
 engine, the overlay windows, permission plumbing, persistence, build and verification.
@@ -70,8 +70,8 @@ flowchart TD
 ```
 com.activebook.autoclick.app
 ├── domain/        pure Kotlin, no android.* except value types
-│   ├── model/     ClickerConfig, ClickerState, TapOutcome, FailureReason, TapTarget, TargetMode
-│   ├── geometry/  GridGeometry (cell → centre), RelativePoint (fraction → pixel), ScreenPoint/ScreenRect
+│   ├── model/     ClickerConfig, ClickerState, TapOutcome, FailureReason, TapTarget, TargetMode, ClickerAction, ScrollDirection
+│   ├── geometry/  GridGeometry (cell → centre), RelativePoint (fraction → pixel), ScrollGeometry (direction → swipe), ScreenPoint/ScreenRect
 │   └── timing/    IntervalMath (anchor + rebase policy)
 ├── core/          Contracts (Ticker/ClickSink/DisplayProvider/OverlayGuard), ClickerCoordinator
 ├── data/          ClickerConfigRepository
@@ -131,8 +131,10 @@ A session with a budget ends in `ClickerState.Finished`: the ticker is stopped, 
 and the counters are frozen so the hand can say `DONE` instead of silently reading `OFF`. Lowering the
 budget under a session that already spent it ends it immediately, inside `applyConfig`.
 
-Stroke duration is **55 ms** (`TAP_DURATION_MS`), coerced into `20 ms … 60 s` by the sink — long
-enough to be a tap, short enough not to read as a long-press.
+Stroke duration is **55 ms** (`TAP_DURATION_MS`) for a tap and **350 ms**
+(`ScrollGeometry.SWIPE_DURATION_MS`) for a swipe, both coerced into `20 ms … 60 s` by the sink —
+the tap is long enough to be a tap and short enough not to read as a long-press; the swipe is long
+enough to read as a scroll, not a flick.
 
 ### 3.3 Geometry
 
@@ -145,9 +147,27 @@ The area is `display bounds − system bar insets`, read from `WindowManager.max
 only `cellIndex` and normalized `RelativePoint` fractions are ever persisted, so rotation,
 split-screen and resolution changes are correct for free.
 
+**Scroll (1.7.0).** `ScrollGeometry.swipeFor(direction, usableArea)` returns a `Swipe(from, to)`:
+a straight line through the centre of the usable area spanning the central 50 % of the usable
+dimension (`REACH = 0.25f`, i.e. 75 % → 25 %). The arrow is the **page's** direction, so the finger
+vector is its opposite:
+
+| `ScrollDirection` | Finger swipe | `from` → `to` (cx/cy = area centre, W/H = area size) |
+|---|---|---|
+| `DOWN` | bottom → top | (cx, cy + 0.25 H) → (cx, cy − 0.25 H) |
+| `UP` | top → bottom | (cx, cy − 0.25 H) → (cx, cy + 0.25 H) |
+| `RIGHT` | right → left | (cx + 0.25 W, cy) → (cx − 0.25 W, cy) |
+| `LEFT` | left → right | (cx − 0.25 W, cy) → (cx + 0.25 W, cy) |
+
+The span keeps the stroke ≥ 25 % clear of every screen edge (no status-bar shade, no gesture-nav
+edge gesture) and `SWIPE_DURATION_MS = 350`. The swipe is **not** persisted — only
+`scrollDirection` is; the pixels are resolved on every tick from the live usable area.
+
 `OverlayGuard`: the controller keeps cached `getLocationOnScreen()` bounds for the hand and the
 panel, refreshed on a frame callback, so the ticker can ask "does my own window cover the target?"
-without touching a `View` off the main thread.
+without touching a `View` off the main thread. For scroll mode the coordinator calls
+`overlapsSwipe(from, to)` — the default implementation samples five points along the segment and
+asks `overlaps(point)` at each; a hit skips the tick (or refuses Start) exactly like a covered tap.
 
 ---
 
@@ -167,10 +187,12 @@ without touching a `View` off the main thread.
 
 - `canPerformGestures` is what makes `dispatchGesture` legal; `canRetrieveWindowContent="false"`
   is deliberate minimum privilege — AutoClick cannot read the screen even if it wanted to.
-- `AccessibilityClickSink` is a thin adapter: stationary `Path` at `(x, y)`, one
-  `StrokeDescription`, one `GestureResultCallback` → `TapResult.DELIVERED / CANCELLED`. It is
-  idempotent per call (`AtomicBoolean`), runs on the main looper, and reports `false` when the system
-  refuses a second concurrent gesture.
+- `AccessibilityClickSink` is a thin adapter: stationary `Path` at `(x, y)` for a tap, or a
+  two-point `Path` (`moveTo → lineTo`) for a swipe (1.7.0) — one `StrokeDescription`, one
+  `GestureResultCallback` → `TapResult.DELIVERED / CANCELLED`. It is idempotent per call
+  (`AtomicBoolean`), runs on the main looper, and reports `false` when the system refuses a second
+  concurrent gesture. `ClickSink` therefore has two verbs: `tap(x, y, durationMs, onResult)` and
+  `swipe(fromX, fromY, toX, toY, durationMs, onResult)`, both returning `Boolean`.
 - Service lifecycle maps to the engine and overlay presence: `onServiceConnected` publishes both the
   service host and click sink via `attachAccessibility(this, newSink)` and — when `Display over other
   apps` is held — immediately resets `hand_visible = true` and invokes `OverlayService.requestShow`
@@ -187,7 +209,7 @@ without touching a `View` off the main thread.
   the late `onDestroy` of an old instance cannot null the sink or host a newer one just published; and
   any attach clears a pending `SERVICE_DISCONNECTED` error, because the condition it names is over.
   Measured on the test device, a rebind cycle used to leave the banner `The accessibility service
-  disconnected. Re-enable it to keep tapping.` on screen for the life of the process while
+  disconnected. Re-enable it to keep running.` on screen for the life of the process while
   `settings get secure enabled_accessibility_services` still listed the service and no *Enable*
   button was shown.
 
@@ -226,11 +248,12 @@ All are `PixelFormat.TRANSLUCENT`, `gravity = TOP|START`. Horizontal placement/c
 own close (X) button, and a dim scrim was explicitly rejected by the product owner.
 
 The hand also carries a **countdown ring** (1.6.0): a Compose `Canvas` arc at the disc perimeter,
-animated 0 → 1 over one interval by an `Animatable`. It is reset by a `mutableLongStateOf` tap
+animated 0 → 1 over one interval by an `Animatable`. It is reset by a `mutableLongStateOf` action
 counter that `OverlayController` increments on every `coordinator.tapEvents` emission — the *same*
-delivered-tap signal that drives the crosshair flash — so the ring completes exactly as the next tap
-lands instead of drifting on a separate timer. It renders only while `Running && !paused`, and
-re-times when the interval changes mid-run. See DESIGN §4.4.
+delivered-action signal that drives the crosshair flash — so the ring completes exactly as the next
+action lands instead of drifting on a separate timer. It renders only while `Running && !paused`,
+and re-times when the interval changes mid-run. See DESIGN §4.4. In scroll mode the same emission
+carries the swipe's start point, so the flash ring marks where the swipe began (1.7.0).
 
 ### 5.1 Compose inside a raw window
 
@@ -311,7 +334,7 @@ at the screen bottom, where the 894 px page is clamped — physically unavoidabl
 
 ## 7. Persistence
 
-`ClickerConfigRepository` over DataStore Preferences — eleven scalar keys:
+`ClickerConfigRepository` over DataStore Preferences — thirteen scalar keys:
 
 | Key | Type | Default |
 |---|---|---|
@@ -324,13 +347,17 @@ at the screen bottom, where the 894 px page is clamped — physically unavoidabl
 | `flash_on_tap` | Boolean | `true` |
 | `bubble_x` / `bubble_y` | Int | last drag position |
 | `hand_visible` | Boolean | `true` (1.6.2; visibility preference on top of the overlay permission) |
+| `action` | String (`TAP` / `SCROLL`) | `TAP` (1.7.0) |
+| `scroll_direction` | String (`LEFT` / `RIGHT` / `UP` / `DOWN`) | `DOWN` (1.7.0) |
 
 Every read funnels through `ClickerConfig.of(...)`, which clamps cell into `0..8`, interval into
-`1..3600 s`, the tap budget into `0..100 000` and the exact point into `0..1` on both axes — a
+`1..3600 s`, the action budget into `0..100 000` and the exact point into `0..1` on both axes — a
 corrupted or hand-edited preference file cannot produce a zero interval, a negative budget or a
-target outside the screen. An unknown `target_mode` string falls back to `CELL`, so a store written
-by 1.3.0 (three missing keys) behaves exactly as it did before. **No pixel coordinate is stored**:
-a point is a *fraction* of the usable area, resolved into pixels on every tick. That is what makes
+target outside the screen. An unknown `target_mode` string falls back to `CELL`, an unknown
+`action` to `TAP` and an unknown `scroll_direction` to `DOWN`, so a store written by 1.3.0 (three
+missing keys) or by 1.6.7 (two missing keys) behaves exactly as it did before. **No pixel coordinate
+is stored**: a point is a *fraction* of the usable area and a swipe is re-solved from the direction
+and the live area on every tick. That is what makes
 it survive rotation, a resolution change and a taller status bar. Two processes never write concurrently: the service writes bubble
 position, the activity writes config, both through the same repository instance.
 
@@ -354,7 +381,7 @@ Settings), `OverlayPermissionWatcher` keeps an event-driven `AppOpsManager.start
 listener (`OPSTR_SYSTEM_ALERT_WINDOW`, zero idle CPU) armed and adds a bounded 250 ms fallback poll
 (up to 120 s) when leaving via `openOverlay()`, so flipping the system toggle in Settings launches
 `OverlayService.requestShow` immediately while still on the Settings screen (exempted from background
-FGS restrictions via `SYSTEM_ALERT_WINDOW`). Similarly, toggling `AutoClick taps` via Settings or
+FGS restrictions via `SYSTEM_ALERT_WINDOW`). Similarly, toggling `AutoClick` via Settings or
 Android's Accessibility Shortcut Button triggers `AutoClickAccessibilityService.onServiceConnected` /
 `detach` to show or hide the floating hand immediately without ever launching `MainActivity`.
 
@@ -415,13 +442,13 @@ the whole hand-off.
 ## 9. Build, versioning, artifacts
 
 ```bash
-./gradlew :app:testDebugUnitTest   # 74 tests
+./gradlew :app:testDebugUnitTest   # 97 tests
 ./gradlew :app:lintDebug           # 0 errors
 ./gradlew :app:assembleDebug       # debug APK  (+ refresh dist/AutoClick-<version>-debug.apk)
 ./gradlew :app:assembleRelease     # R8 release  (+ refresh dist/AutoClick-<version>.apk)
 ```
 
-- `versionCode = 14`, `versionName = "1.6.7"`. A name bump without a code bump is refused by the
+- `versionCode = 15`, `versionName = "1.7.0"`. A name bump without a code bump is refused by the
   project's own invariant.
 - Gradle's artifact keeps AGP's canonical name `app-<variant>.apk` because Studio's Run,
   `installDebug` and most CI scripts resolve exactly that path; renaming inside `build/` is only
@@ -443,20 +470,25 @@ the whole hand-off.
 
 | Gate | Result |
 |---|---|
-| `:app:testDebugUnitTest` | **74 tests, 0 failures** across `GridGeometryTest`, `IntervalMathTest`, `ClickerConfigTest`, `ClickerCoordinatorTest`, `RelativePointTest`, `TapTargetTest`, `HandVisibilityPolicyTest`, `OverlayPermissionWatcherTest` |
+| `:app:testDebugUnitTest` | **97 tests, 0 failures** across `GridGeometryTest`, `ScrollGeometryTest`, `IntervalMathTest`, `ClickerConfigTest`, `ClickerCoordinatorTest`, `OverlayGuardTest`, `RelativePointTest`, `TapTargetTest`, `HandVisibilityPolicyTest`, `OverlayPermissionWatcherTest` |
 | `:app:lintDebug` | **0 errors, 0 code warnings**; 13 dependency-version notices |
 
 What the unit tests actually pin: cell centres sit at 1/6, 3/6, 5/6 of the usable area; insets
 and degenerate areas produce no NaN; 1000 ticks at a fixed interval equal `anchor + n·interval`;
 a single over-long stall produces exactly one rebase and no burst; config clamping rejects zero and
 out-of-range values; a late gesture callback after `stop()` cannot increment `tapCount`; a
-disconnected sink surfaces as `Error`, not a crash.
+disconnected sink surfaces as `Error`, not a crash. For scroll: every direction maps to the
+opposite finger swipe through the centre of the live area with a quarter clear of each edge; a
+scroll tick dispatches one swipe (never a tap); the budget counts delivered scrolls only; a bubble
+on the swipe path refuses the run at start or skips the tick without spending the budget;
+`applyConfig` turns the direction mid-run but never the action; and the delivered event carries the
+swipe's start point.
 
 ### 10.2 On device (vivo V2353A, Android 14, 1080×2408 @ 480 dpi)
 
 | Claim | Evidence |
 |---|---|
-| Service bound with the right capability | `dumpsys accessibility` → `AutoClick taps, capabilities=32` |
+| Service bound with the right capability | `dumpsys accessibility` → `AutoClick, capabilities=32` |
 | Loop holds its rate | `51 taps delivered · 0 skipped` at 1 s |
 | Tap physically lands in the chosen cell | cell 9 → the stock calculator's `+` key lit up |
 | Stop is final | stop, clear, 3 s → display unchanged, counters frozen |
@@ -467,6 +499,9 @@ disconnected sink surfaces as `Error`, not a crash.
 | Panel stays beside the hand | 24 px gap / 0 px centre delta across mode swaps, drags, 10 cycles |
 | Live edits apply | cell 1→6, 1 s→3 s while running; all surfaces read `Every 3s` |
 | Persistence | cell, interval and hand position survive `install -r` and process death |
+| Scroll mode runs on device (1.7.0) | `Tap \| Scroll` → Scroll → `Start scrolling`: status `Scrolling`, Where to tap at 50 %, a 5 s DOWN run auto-scrolled the main screen by one page and the notification read `AutoClick — scrolling`; `Where to scroll` d-pad showed Down filled; stop retracted the panel and the hand returned to `OFF` |
+| Direction edits live (1.7.0) | panel settings showed `Tap \| Scroll` (locked while running) + a four-arrow `Direction` row; picking `←` mid-run switched the highlight and the next tick swiped left; `Done` → Stop ended the run cleanly (no crash in logcat) |
+| Tap mode unchanged (1.7.0) | Tap → `Start tapping`: status `Tapping`, Scroll card at 50 %, notification `AutoClick — tapping · 0 taps · every 5s` |
 
 ### 10.3 Debugging on an OEM that hides logcat
 
@@ -493,7 +528,7 @@ adb shell dumpsys accessibility | grep -E "Bound services|capabilities"
 | 001 | Taps via `AccessibilityService.dispatchGesture`, never root/adb/reflection | Accepted |
 | 002 | One FGS + one AccessibilityService + process-singleton coordinator; single process | Accepted |
 | 003 | Compose for app *and* overlay, hosted by `ComposeView` + `OverlayLifecycleOwner` | Accepted |
-| 004 | DataStore Preferences for scalar keys (seven in 1.3.0, ten in 1.4.0, eleven in 1.6.2) | Accepted |
+| 004 | DataStore Preferences for scalar keys (seven in 1.3.0, ten in 1.4.0, eleven in 1.6.2, thirteen in 1.7.0) | Accepted |
 | 005 | Store a cell index, resolve pixels at fire time from current metrics | Accepted |
 | 006 | Anchored `HandlerThread` scheduling, rebase on over-long stalls, no `AlarmManager` | Accepted |
 | 007 | Never swallow own taps — **replaced**: refuse at start, skip at runtime (no window-flag dance) | Superseded by PLAN §15.2 |
@@ -514,6 +549,9 @@ adb shell dumpsys accessibility | grep -E "Bound services|capabilities"
 | 022 | Hide entry is a long-press popover (eye-off card + full-screen scrim), not a panel row; while open the guard skips all ticks | Accepted — one gesture instead of three taps; the scrim must not swallow dispatched taps |
 | 023 | Floating hand / panel / hide popover share one fixed dark-teal "pod" palette + a scoped `LocalColorScheme`; hand shrunk 56→44 dp | **Superseded by 024** — the fixed dark pod broke consistency with the app's white/green theme |
 | 024 | Hand + panel follow the app theme (white/green, theme-aware); only the hide popover stays dark; hand settled at 40 dp with a 28 dp glyph | Accepted — floating controls must read as part of the app, not a foreign dark plate; the dark eye is a deliberate "put it away" exception |
+| 025 | One persisted `action` (`TAP` / `SCROLL`), chosen by a `Tap` / `Scroll` switch in the Status card above the Start button; the button and headline name the action; the two config cards mirror it (touching one selects it) and dim the other to 50 %; locked while running | Accepted — one primary button kept, the choice sits next to the button it changes, and the hand's single play button needs a stored action anyway |
+| 026 | Scroll = one 350 ms straight-line swipe through the centre of the usable area, central 50 % (≥ 25 % clear of every edge); arrow = the page's direction (finger opposite), defined only in `ScrollGeometry` | Accepted — edge-free so it never trips system gestures; long enough to read as a scroll; re-resolved from live metrics at fire time |
+| 027 | The budget (`Stop after`) counts delivered **actions** — one tap or one scroll; persisted key stays `stop_after_taps` | Accepted — no migration, one counter for both actions, the hand/notification noun follows the mode |
 
 ---
 
@@ -536,9 +574,9 @@ adb shell dumpsys accessibility | grep -E "Bound services|capabilities"
 ```
 auto-click/
 ├─ app/src/main/java/com/activebook/autoclick/app/   domain / core / data / platform / service / ui
-├─ app/src/test/java/...                             8 test classes, 74 JVM tests
+├─ app/src/test/java/...                             10 test classes, 97 JVM tests
 ├─ app/src/main/res/                                 strings (English), themes, icons, XML configs
-├─ dist/                                             AutoClick-1.6.7.apk (tracked release copy; -debug.apk is git-ignored)
+├─ dist/                                             AutoClick-1.7.0.apk (tracked release copy; -debug.apk is git-ignored)
 ├─ docs/DESIGN.md                                    product + interaction design
 ├─ docs/TECH.md                                      this file
 ├─ docs/PLAN.md                                      requirements, ADRs, round-by-round history

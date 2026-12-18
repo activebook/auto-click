@@ -26,6 +26,7 @@ import com.activebook.autoclick.app.core.OverlayGuard
 import com.activebook.autoclick.app.data.ClickerConfigRepository
 import com.activebook.autoclick.app.domain.geometry.ScreenPoint
 import com.activebook.autoclick.app.domain.geometry.ScreenRect
+import com.activebook.autoclick.app.domain.model.ClickerAction
 import com.activebook.autoclick.app.domain.model.ClickerConfig
 import com.activebook.autoclick.app.domain.model.ClickerState
 import com.activebook.autoclick.app.domain.model.TargetMode
@@ -212,7 +213,9 @@ class OverlayController(
         params.y = params.y.coerceIn(area.top.toInt(), max(area.top.toInt(), (area.bottom - bubbleSizePx).toInt()))
         runCatching { windowManager.updateViewLayout(view, params) }
         if (panelExpanded) refreshPanelPlacement()
-        if (coordinator.state.value is ClickerState.Running) {
+        if (coordinator.state.value is ClickerState.Running &&
+            configState.value.action == ClickerAction.TAP
+        ) {
             val usable = displayProvider.usableArea()
             if (!usable.isEmpty) ensureCrosshair(configState.value.target.resolveIn(usable))
         }
@@ -253,6 +256,7 @@ class OverlayController(
                     running = runningState.value,
                     paused = pausedState.value,
                     finished = finishedState.value,
+                    scrolling = configState.value.isScrolling,
                     intervalMs = configState.value.intervalMs,
                     tapCount = tapCountState.longValue,
                     onDragStart = { x, y ->
@@ -463,10 +467,27 @@ class OverlayController(
                         collapsePanel()
                         onOpenApp()
                     },
-                    // Any cell tap switches back to coarse aiming, so the pin never lingers
-                    // after the user has clearly chosen a cell.
+                    // Any cell tap switches back to coarse aiming and to Tap, so the pin never
+                    // lingers after the user has clearly chosen a cell.
                     onSelectCell = { index ->
-                        updateConfig { it.copy(cellIndex = index, targetMode = TargetMode.CELL) }
+                        updateConfig {
+                            it.copy(
+                                cellIndex = index,
+                                targetMode = TargetMode.CELL,
+                                action = ClickerAction.TAP,
+                            )
+                        }
+                    },
+                    // The action is chosen while idle; a live run keeps the one it started with.
+                    onActionSelected = { action ->
+                        if (!runningState.value) {
+                            updateConfig { it.copy(action = action) }
+                        }
+                    },
+                    onScrollDirection = { direction ->
+                        updateConfig {
+                            it.copy(scrollDirection = direction, action = ClickerAction.SCROLL)
+                        }
                     },
                     onIntervalChange = { deltaSeconds ->
                         updateConfig { config ->
@@ -484,6 +505,9 @@ class OverlayController(
                                 // silently reset an exact target back to the cell centre.
                                 targetMode = config.targetMode,
                                 point = config.point,
+                                // Nor may it silently reset the action or its direction.
+                                action = config.action,
+                                scrollDirection = config.scrollDirection,
                             )
                         }
                     },
@@ -779,13 +803,14 @@ class OverlayController(
         errorLineState.value = (state as? ClickerState.Error)?.let { failureMessage(it.reason) }
         configState.value = config
 
-        if (state is ClickerState.Running) {
+        if (state is ClickerState.Running && config.action == ClickerAction.TAP) {
             // The marker must show what the engine is aiming at *now*: an exact point is not a
             // cell centre, and showing the cell's centre would be a lie the user has no way to
             // disprove — it is their only evidence of where the tap went.
             val area = displayProvider.usableArea()
             if (!area.isEmpty) ensureCrosshair(config.target.resolveIn(area))
-        } else {
+        } else if (state !is ClickerState.Running) {
+            // Scroll mode has no persistent marker: the ring only flashes at the swipe's start.
             removeCrosshair()
         }
     }

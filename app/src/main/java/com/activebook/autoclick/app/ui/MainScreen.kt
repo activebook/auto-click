@@ -46,6 +46,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
@@ -55,10 +56,14 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.activebook.autoclick.app.domain.geometry.GridGeometry
+import com.activebook.autoclick.app.domain.model.ClickerAction
 import com.activebook.autoclick.app.domain.model.ClickerConfig
 import com.activebook.autoclick.app.domain.model.ClickerState
+import com.activebook.autoclick.app.domain.model.ScrollDirection
 import com.activebook.autoclick.app.domain.model.TargetMode
+import com.activebook.autoclick.app.ui.components.ActionSwitch
 import com.activebook.autoclick.app.ui.components.ChevronDownGlyph
+import com.activebook.autoclick.app.ui.components.DirectionPad
 import com.activebook.autoclick.app.ui.components.HandGlyph
 import com.activebook.autoclick.app.ui.components.NineGrid
 import kotlin.math.roundToInt
@@ -85,6 +90,8 @@ fun MainScreen(
     onStart: () -> Unit,
     onStop: () -> Unit,
     onCellSelected: (Int) -> Unit,
+    onActionSelected: (ClickerAction) -> Unit,
+    onScrollDirection: (ScrollDirection) -> Unit,
     onIntervalSeconds: (Int) -> Unit,
     onStopAfterTaps: (Int) -> Unit,
     onHaptics: (Boolean) -> Unit,
@@ -100,8 +107,13 @@ fun MainScreen(
     onPickTarget: (TargetMode) -> Unit,
 ) {
     val running = state is ClickerState.Running
-    // Two switches actually gate tapping: Access for the tap itself, and Display over other apps
-    // for the floating hand. Notifications and the battery exemption are comfort only.
+    val scrolling = config.isScrolling
+    // While idle both config cards stay tappable: touching the inactive one switches the action.
+    // While running the action is locked, so only the active card still edits live.
+    val tapCardEnabled = !running || !scrolling
+    val scrollCardEnabled = !running || scrolling
+    // Two switches actually gate AutoClick: Access for the gesture itself, and Display over other
+    // apps for the floating hand. Notifications and the battery exemption are comfort only.
     val canStart = permissions.accessibility && permissions.overlay
     val allPermissions = permissions.overlay && permissions.accessibility &&
         permissions.notifications && permissions.batteryUnrestricted
@@ -144,6 +156,7 @@ fun MainScreen(
             overlayGranted = permissions.overlay,
             onStart = onStart,
             onStop = onStop,
+            onActionSelected = onActionSelected,
             onOpenAccessibility = onOpenAccessibility,
             onOpenOverlay = onEnableOverlay,
         )
@@ -176,6 +189,7 @@ fun MainScreen(
         SectionCard(
             title = "Where to tap",
             subtitle = "A cell centre, or any spot you point at.",
+            modifier = Modifier.alpha(if (scrolling) 0.5f else 1f),
         ) {
             // Compact on purpose: this is an indicator of *where* the tap lands, not a control
             // surface the size of the screen. A small square next to the description reads faster.
@@ -188,6 +202,7 @@ fun MainScreen(
                     onSelect = onCellSelected,
                     pointMarker = if (config.isExactPoint) config.point else null,
                     modifier = Modifier.size(132.dp),
+                    enabled = tapCardEnabled,
                 )
 
                 Spacer(modifier = Modifier.width(16.dp))
@@ -227,16 +242,30 @@ fun MainScreen(
                 TargetPickButton(
                     text = "Pick a cell",
                     active = !config.isExactPoint,
+                    enabled = tapCardEnabled,
                     onClick = { onPickTarget(TargetMode.CELL) },
                     modifier = Modifier.weight(1f),
                 )
                 TargetPickButton(
                     text = "Pick exact spot",
                     active = config.isExactPoint,
+                    enabled = tapCardEnabled,
                     onClick = { onPickTarget(TargetMode.POINT) },
                     modifier = Modifier.weight(1f),
                 )
             }
+        }
+
+        SectionCard(
+            title = "Where to scroll",
+            subtitle = "Direction the page moves.",
+            modifier = Modifier.alpha(if (scrolling) 1f else 0.5f),
+        ) {
+            DirectionPad(
+                selected = config.scrollDirection,
+                onSelect = onScrollDirection,
+                enabled = scrollCardEnabled,
+            )
         }
 
         IntervalCard(
@@ -256,8 +285,8 @@ fun MainScreen(
         if (allPermissions) permissionsSection()
 
         Text(
-            text = "Taps are sent through the accessibility service. Nothing is read from the " +
-                "screen and nothing leaves the phone.",
+            text = "Taps and scrolls are sent through the accessibility service. Nothing is read " +
+                "from the screen and nothing leaves the phone.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -282,7 +311,7 @@ private fun Header() {
         Column {
             Text("AutoClick", style = MaterialTheme.typography.headlineSmall)
             Text(
-                text = "Nine-grid auto tap",
+                text = "Auto tap & scroll",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -300,16 +329,18 @@ private fun StatusCard(
     overlayGranted: Boolean,
     onStart: () -> Unit,
     onStop: () -> Unit,
+    onActionSelected: (ClickerAction) -> Unit,
     onOpenAccessibility: () -> Unit,
     onOpenOverlay: () -> Unit,
 ) {
+    val scrolling = config.isScrolling
     SectionCard(title = "Status", subtitle = null) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             val (dotColor, headline) = when (state) {
                 is ClickerState.Running -> if (state.paused) {
                     WarningAmber to "Paused"
                 } else {
-                    SuccessGreen to "Tapping"
+                    SuccessGreen to if (scrolling) "Scrolling" else "Tapping"
                 }
                 is ClickerState.Finished -> SuccessGreen to "Finished"
                 is ClickerState.Error -> MaterialTheme.colorScheme.error to "Needs attention"
@@ -350,6 +381,13 @@ private fun StatusCard(
             )
         }
 
+        // The action is chosen right above the button it changes; locked while running.
+        ActionSwitch(
+            selected = config.action,
+            onSelect = onActionSelected,
+            enabled = !running,
+        )
+
         Button(
             onClick = if (running) onStop else onStart,
             modifier = Modifier.fillMaxWidth().height(52.dp),
@@ -363,14 +401,21 @@ private fun StatusCard(
                 ButtonDefaults.buttonColors()
             },
         ) {
-            Text(if (running) "Stop tapping" else "Start tapping")
+            Text(
+                when {
+                    running && scrolling -> "Stop scrolling"
+                    running -> "Stop tapping"
+                    scrolling -> "Start scrolling"
+                    else -> "Start tapping"
+                },
+            )
         }
 
         // One button per missing requirement, each naming the system screen it opens. Two can be
         // missing at once on a fresh install, so two buttons is the honest state, not clutter.
         if (!accessibilityGranted || !overlayGranted) {
             Text(
-                text = "Tapping needs both of these:",
+                text = "AutoClick needs both of these:",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -415,8 +460,8 @@ private fun PermissionsCard(
             onToggle = onToggleOverlay,
         )
         PermissionSwitchRow(
-            label = "Accessibility: AutoClick taps",
-            hint = "Sends the taps.",
+            label = "Accessibility: AutoClick",
+            hint = "Sends the taps and scrolls.",
             granted = permissions.accessibility,
             onToggle = onToggleAccessibility,
         )
@@ -601,13 +646,13 @@ private fun AdvancedCard(
     ) {
         SwitchRow(
             label = "Vibrate",
-            hint = "A short buzz on every tap.",
+            hint = "A short buzz on every tap or scroll.",
             checked = config.hapticOnTap,
             onCheckedChange = onHaptics,
         )
         SwitchRow(
             label = "Flash marker",
-            hint = "A ring at the point you just tapped.",
+            hint = "A ring where the action starts.",
             checked = config.flashOnTap,
             onCheckedChange = onFlash,
         )
@@ -632,9 +677,11 @@ private fun IntervalCard(
     val budgetValid = budgetParsed != null &&
         budgetParsed in ClickerConfig.NO_TAP_BUDGET..ClickerConfig.MAX_STOP_AFTER_TAPS
 
+    val noun = if (config.isScrolling) "scrolls" else "taps"
+    val nounOne = if (config.isScrolling) "scroll" else "tap"
     SectionCard(
         title = "Interval",
-        subtitle = "Seconds to wait between two taps.",
+        subtitle = "Seconds to wait between two taps or scrolls.",
     ) {
         Row(
             modifier = Modifier
@@ -737,7 +784,7 @@ private fun IntervalCard(
                 onValueChange = { value ->
                     budgetText = value.filter(Char::isDigit).take(6)
                 },
-                label = { Text("Taps") },
+                label = { Text(if (config.isScrolling) "Scrolls" else "Taps") },
                 singleLine = true,
                 isError = budgetText.isNotEmpty() && !budgetValid,
                 keyboardOptions = KeyboardOptions(
@@ -764,7 +811,7 @@ private fun IntervalCard(
         }
 
         Text(
-            text = "0–${ClickerConfig.MAX_STOP_AFTER_TAPS} taps · 0 = never",
+            text = "0–${ClickerConfig.MAX_STOP_AFTER_TAPS} $noun · 0 = never",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -772,8 +819,8 @@ private fun IntervalCard(
         Text(
             text = when (config.stopAfterTaps) {
                 ClickerConfig.NO_TAP_BUDGET -> "Runs until you stop it."
-                1 -> "Stops by itself after 1 tap."
-                else -> "Stops by itself after ${config.stopAfterTaps} taps."
+                1 -> "Stops by itself after 1 $nounOne."
+                else -> "Stops by itself after ${config.stopAfterTaps} $noun."
             },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -817,10 +864,11 @@ private fun SwitchRow(
 private fun SectionCard(
     title: String,
     subtitle: String?,
+    modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -849,11 +897,13 @@ private fun SectionCard(
 private fun TargetPickButton(
     text: String,
     active: Boolean,
+    enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Button(
         onClick = onClick,
+        enabled = enabled,
         modifier = modifier.height(44.dp),
         contentPadding = PaddingValues(horizontal = 10.dp),
         colors = ButtonDefaults.buttonColors(

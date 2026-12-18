@@ -24,6 +24,7 @@ import androidx.core.content.ContextCompat
 import com.activebook.autoclick.app.AppContainer
 import com.activebook.autoclick.app.AutoClickApplication
 import com.activebook.autoclick.app.R
+import com.activebook.autoclick.app.domain.model.ClickerAction
 import com.activebook.autoclick.app.domain.model.ClickerState
 import com.activebook.autoclick.app.domain.model.FailureReason
 import com.activebook.autoclick.app.platform.Permissions
@@ -321,9 +322,16 @@ class OverlayService : Service() {
 
     private fun buildNotification(state: ClickerState): Notification {
         val config = container().config.value
+        val action = config.action
         val title = when (state) {
             ClickerState.Idle -> getString(R.string.notification_title_idle)
-            is ClickerState.Running -> getString(R.string.notification_title_running)
+            is ClickerState.Running -> getString(
+                if (action == ClickerAction.SCROLL) {
+                    R.string.notification_title_scrolling
+                } else {
+                    R.string.notification_title_running
+                },
+            )
             is ClickerState.Finished -> getString(R.string.notification_title_finished)
             is ClickerState.Error -> getString(R.string.notification_title_error)
         }
@@ -337,13 +345,13 @@ class OverlayService : Service() {
 
             is ClickerState.Running ->
                 if (state.paused) {
-                    "Paused while the screen is off · ${tapLabel(state.tapCount)} so far"
+                    "Paused while the screen is off · ${actionLabel(action, state.tapCount)} so far"
                 } else {
-                    "${tapLabel(state.tapCount)} · every ${config.intervalSeconds}s"
+                    "${actionLabel(action, state.tapCount)} · every ${config.intervalSeconds}s"
                 }
 
             is ClickerState.Finished ->
-                "Finished its tap budget · ${tapLabel(state.tapCount)} delivered · tap Start to run again"
+                "Finished its budget · ${actionLabel(action, state.tapCount)} delivered · tap Start to run again"
 
             is ClickerState.Error -> failureMessage(state.reason)
         }
@@ -384,8 +392,11 @@ class OverlayService : Service() {
             .build()
     }
 
-    /** "1 tap", "2 taps" — the status line shows small counts often enough to matter. */
-    private fun tapLabel(count: Long): String = if (count == 1L) "1 tap" else "$count taps"
+    /** "1 tap" / "n taps" or "1 scroll" / "n scrolls" — the noun follows the action. */
+    private fun actionLabel(action: ClickerAction, count: Long): String = when (action) {
+        ClickerAction.TAP -> if (count == 1L) "1 tap" else "$count taps"
+        ClickerAction.SCROLL -> if (count == 1L) "1 scroll" else "$count scrolls"
+    }
 
     private fun openAppIntent(): PendingIntent = PendingIntent.getActivity(
         this,

@@ -25,7 +25,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.activebook.autoclick.app.AppContainer
 import com.activebook.autoclick.app.AutoClickApplication
+import com.activebook.autoclick.app.domain.model.ClickerAction
 import com.activebook.autoclick.app.domain.model.ClickerConfig
+import com.activebook.autoclick.app.domain.model.ScrollDirection
 import com.activebook.autoclick.app.domain.model.TargetMode
 import com.activebook.autoclick.app.domain.model.ClickerState
 import com.activebook.autoclick.app.domain.model.FailureReason
@@ -142,10 +144,14 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onStop = { container.coordinator.stop() },
-                    // Tapping any cell is an explicit "go back to coarse": the mode changes with
-                    // the gesture, so the pin disappears the moment a cell is chosen.
+                    // Tapping any cell is an explicit "go back to coarse" and to Tap: the mode
+                    // changes with the gesture, so the pin disappears the moment a cell is chosen.
                     onCellSelected = { index ->
-                        applyConfig(cell = index, targetMode = TargetMode.CELL)
+                        applyConfig(cell = index, targetMode = TargetMode.CELL, action = ClickerAction.TAP)
+                    },
+                    onActionSelected = { action -> applyConfig(action = action) },
+                    onScrollDirection = { direction ->
+                        applyConfig(action = ClickerAction.SCROLL, scrollDirection = direction)
                     },
                     onIntervalSeconds = { seconds -> applyConfig(seconds = seconds) },
                     onStopAfterTaps = { taps -> applyConfig(stopAfterTaps = taps) },
@@ -182,6 +188,9 @@ class MainActivity : ComponentActivity() {
                         )
                     },
                     onPickTarget = { mode ->
+                        // The pickers belong to Where to tap: opening one makes Tap the action
+                        // before the screen is covered, so the choice is already made on return.
+                        applyConfig(action = ClickerAction.TAP)
                         startActivity(GridPickerActivity.intent(this@MainActivity, mode))
                     },
                 )
@@ -196,6 +205,8 @@ class MainActivity : ComponentActivity() {
         haptic: Boolean? = null,
         flash: Boolean? = null,
         targetMode: TargetMode? = null,
+        action: ClickerAction? = null,
+        scrollDirection: ScrollDirection? = null,
     ) {
         val current = container.config.value
         val next = ClickerConfig.ofSeconds(
@@ -204,11 +215,14 @@ class MainActivity : ComponentActivity() {
             stopAfterTaps = stopAfterTaps ?: current.stopAfterTaps,
             hapticOnTap = haptic ?: current.hapticOnTap,
             flashOnTap = flash ?: current.flashOnTap,
-            // Every write carries the mode and point forward, so changing the interval can never
-            // silently drop an exact target back to a cell.
+            // Every write carries the mode, point, action and direction forward, so changing the
+            // interval can never silently drop an exact target or reset the action.
             targetMode = targetMode ?: current.targetMode,
             point = current.point,
+            action = action ?: current.action,
+            scrollDirection = scrollDirection ?: current.scrollDirection,
         )
+        if (next == current) return
         container.updateConfig(next)
     }
 
@@ -257,7 +271,7 @@ class MainActivity : ComponentActivity() {
     private fun openAccessibility() {
         val route = Permissions.openAccessibilitySettings(this)
         if (route == Permissions.AccessibilityRoute.HIGHLIGHTED) {
-            pendingHint = "Finding \"AutoClick taps\" — please wait"
+            pendingHint = "Finding \"AutoClick\" — please wait"
             pendingHintDeadline = SystemClock.elapsedRealtime() + 4_000L
             return
         }

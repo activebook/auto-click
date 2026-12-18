@@ -1487,3 +1487,133 @@ one moment the user needs to act.
 **Install note.** The release APK is signed with the debug keystore (no `keystore.properties`), so
 `adb install -r` over the debug build upgrades in place rather than requiring an uninstall; the
 installed copy is no longer debuggable, so `run-as` / `HintTrace` no longer produce a log there.
+
+---
+
+## 16. v1.7.0 — Scroll (plan, 2026-12-19)
+
+**Requirement.** AutoClick has only ever tapped one point. The owner asked for a second action —
+**scroll** in a chosen direction — with the same timer, budget and floating hand, chosen at Start in
+an obvious way. Agreed scope (owner, 2026-12-19):
+
+- a new **Where to scroll** card below **Where to tap**: four icon-only directions — left, right,
+  up, down;
+- a direction control on the floating panel's settings page;
+- every piece of text that says "tap" updated to cover scroll; docs and README;
+- **Option A** for choosing the action at Start: a `Tap | Scroll` switch in the Status card, with
+  the Start button naming what it will do.
+
+This section is the plan. `DESIGN.md`, `TECH.md` and `README.md` are updated for 1.7.0 **before**
+the code (owner instruction), so they are the spec the implementation is checked against.
+
+### 16.1 What "scroll" is
+
+- **One scroll = one injected swipe.** `AccessibilityService.dispatchGesture` with a two-point
+  `Path` (`moveTo → lineTo`) and one `StrokeDescription` of **350 ms** — the same gesture a finger
+  makes, so lists, feeds, carousels and web views respond exactly as they do to a hand.
+- **Direction = the way the page moves**, not the way the finger moves. `Down` means "see content
+  further down": the finger swipes **up**, like scrolling a feed. The card subtitle says it in four
+  words — `Direction the page moves.` Flipping this (arrow = finger) is a one-line change in
+  `ScrollGeometry`; the semantic lives there and nowhere else.
+- **Geometry** (`ScrollGeometry.swipeFor(direction, usableArea)`): through the centre of the usable
+  area, from 75 % to 25 % of the usable dimension (vertical: x = centre; horizontal: y = centre).
+  That is the central half of the screen — at least 25 % clear of every edge, so it never pulls the
+  status-bar shade, never triggers the gesture-nav home/back edge gestures — and long enough to be
+  read as a decisive scroll rather than a drag. Re-resolved from live metrics at fire time, so
+  rotation and split-screen are correct for free.
+- **Budget**: one delivered scroll counts as one action, exactly like one tap. `Stop after` keeps
+  its persisted key (`stop_after_taps`), its chips (`Never / 1 / 3 / 5 / 10 / 100`) and its range.
+
+### 16.2 Choosing tap or scroll — Option A (agreed)
+
+- **Status card**: a two-segment control `Tap | Scroll` directly above the Start button — two equal
+  40 dp halves; selected = `primary` / `onPrimary`, unselected = `surfaceVariant` /
+  `onSurfaceVariant` (the same filled/unfilled language as `Pick a cell | Pick exact spot`).
+  - The button names the action: `Start tapping` / `Start scrolling`; while running
+    `Stop tapping` / `Stop scrolling`; the headline reads `Tapping` / `Scrolling`.
+  - **Locked while running** (dimmed, inert): the action is chosen while idle, never switched under
+    a live run.
+- **Two-way sync with the two cards**:
+  - touching any direction in **Where to scroll** makes Scroll the action and selects that
+    direction; touching the grid, `Pick a cell` or `Pick exact spot` in **Where to tap** makes Tap
+    the action;
+  - the non-active card is drawn at ~50 % alpha. While idle it stays tappable — touching it
+    switches the action. While running it is inert;
+  - the active card behaves exactly as today: tap-mode edits retarget live; in scroll mode a new
+    direction applies on the next tick.
+- **Rejected**: two Start buttons (two competing primary CTAs; the hand's single play button still
+  needs a stored action anyway); one card with `Tap | Scroll` tabs (contradicts the requested
+  stacked cards and hides half the config behind a tab).
+
+### 16.3 Surfaces changed
+
+| Surface | Change |
+|---|---|
+| Header | Tagline `Auto tap & scroll` (was `Nine-grid auto tap`) |
+| Status | `Tap \| Scroll` switch above the button; headline `Tapping` / `Scrolling`; button `Start/Stop tapping` / `Start/Stop scrolling`; CTA heading `AutoClick needs both of these:` |
+| Where to tap | Dimmed to 50 % while Scroll is the action (still tappable while idle; inert while running) |
+| **Where to scroll** (new, right below Where to tap) | Title `Where to scroll`, subtitle `Direction the page moves.`; d-pad of four 48 dp icon-only buttons — `↑` top-centre, `← ↓ →` on the second row; selected = filled `primary` with `onPrimary` arrow; unselected = `surfaceVariant`; content descriptions `Scroll left/right/up/down`; default `Down`; dimmed to 50 % while Tap is the action |
+| Interval | Subtitle `Seconds to wait between two taps or scrolls.` `Stop after` follows the mode: field `Taps` / `Scrolls`, hint `0–100000 taps · 0 = never`, summary `Stops by itself after 1 tap.` / `… 3 scrolls.` |
+| Advanced | `Vibrate` hint `A short buzz on every tap or scroll.` `Flash marker` hint `A ring where the action starts.` |
+| Footer | `Taps and scrolls are sent through the accessibility service. Nothing is read from the screen and nothing leaves the phone.` |
+| Panel controls page | Play/stop descriptions `Start/Stop tapping` or `Start/Stop scrolling` |
+| Panel settings page | Compact `Tap \| Scroll` switch under the header (locked while running); Tap → the existing `Target cell` nine-grid; Scroll → `Direction` label + the same four arrows in a compact row; `Every` stepper unchanged |
+| Hand | Running semantics `AutoClick is tapping.` / `AutoClick is scrolling.`; finished `AutoClick finished its budget.` |
+| Notification | Titles `AutoClick — tapping` / `— scrolling` / `— idle` / `— finished` / `— stopped`; counters `1 tap` / `2 taps` or `1 scroll` / `2 scrolls`; finished line `Finished its budget · …` |
+| Accessibility service | Label `AutoClick` (was `AutoClick taps`); description covers taps and scrolls; permission row `Accessibility: AutoClick`, hint `Sends the taps and scrolls.`; hand-off toast `Finding "AutoClick" — please wait`; failure copy `Accessibility is off. Enable Settings › Accessibility › AutoClick.` |
+| Failure copy | `SERVICE_DISCONNECTED`: `… Re-enable it to keep running.` `TARGET_COVERED_BY_BUBBLE`: `The floating hand is in the way. Drag it away, then start again.` |
+
+### 16.4 Model, engine, persistence
+
+- `ClickerAction { TAP, SCROLL }`, `ScrollDirection { LEFT, RIGHT, UP, DOWN }` (domain/model).
+- `ClickerConfig` gains `action: ClickerAction = TAP` and `scrollDirection: ScrollDirection = DOWN`;
+  `of()` / `ofSeconds()` gain both with defaults so existing call sites compile unchanged.
+- DataStore: two new keys `action` and `scroll_direction` (strings; unknown value → default). No
+  migration: an old store reads as `TAP` / `DOWN` and behaves exactly as 1.6.7 did.
+- `ClickSink` gains `swipe(fromX, fromY, toX, toY, durationMs, onResult): Boolean`;
+  `AccessibilityClickSink` builds the two-point `Path` + one `StrokeDescription` and reuses the
+  rules of `tap`: main looper, idempotent single report, refusal when a gesture is in flight.
+- Coordinator: the session snapshots `action` and `direction` at `start()`; a tick runs `tap` or
+  `swipe`; the delivered signal emits the tap point (tap) or the swipe's start point (scroll) for
+  the countdown ring and the flash ring; `applyConfig` while running updates `direction` (next
+  tick) but never `action`; while idle it updates the snapshot for the next start. Counters and
+  the budget keep their internal names (`tapCount`, `stopAfterTaps`) and are defined as **one
+  repeat = one tap or one scroll**.
+- `OverlayGuard` gains `overlapsSwipe(from, to)`: default samples five points along the segment and
+  asks `overlaps(point)` (the hide popover's scrim still covers everything). A covered swipe skips
+  the tick (`SKIPPED_BY_BUBBLE`); a covered swipe at Start refuses with `TARGET_COVERED_BY_BUBBLE`.
+- Crosshair (the persistent running marker) is drawn in tap mode only; the flash ring fires for
+  both actions (tap point / swipe start).
+
+### 16.5 Docs & version
+
+- Strings (`strings.xml`), `FailureMessages`, README, `DESIGN.md` (§2, §4–§6, §8, §10–§14),
+  `TECH.md` (§3.3, §4, §7, §11 ADR-025/026/027), release notes `docs/releases/1.7.0.md`.
+- Version **1.7.0** (`versionCode 15`).
+- ADR-025: one persisted action (`TAP | SCROLL`), switched in the Status card; button names it;
+  config cards mirror it; locked while running.
+- ADR-026: scroll = one 350 ms straight-line swipe through the centre, central 50 % of the usable
+  area; arrow = page direction (finger opposite).
+- ADR-027: the budget counts delivered actions (taps or scrolls); stored key `stop_after_taps` stays.
+
+### 16.6 Verification
+
+- `ScrollGeometryTest`: each direction maps to the opposite finger vector, centred, 50 % span,
+  inside the usable area for portrait and landscape areas.
+- `ClickerCoordinatorTest` additions: a scroll tick dispatches one swipe with the frozen direction;
+  budget counts delivered scrolls; a skipped scroll does not consume budget; `applyConfig` updates
+  direction mid-run and never action.
+- `ClickerConfigTest`: defaults `TAP` / `DOWN`; factories pass both through.
+- On device: tap mode unchanged; switch to Scroll, try each direction on a long feed/page; countdown
+  ring ticks; flash ring at the swipe start; panel settings switches tap ↔ scroll and direction
+  mid-run (direction only); hand / notification captions follow the mode; mode switch locked while
+  running.
+- Gates: `testDebugUnitTest`, `lintDebug`, `assembleRelease`; tag `v1.7.0` with release notes.
+
+### 16.7 Milestones
+
+1. Model + `ScrollGeometry` + persistence keys (+ tests).
+2. `ClickSink.swipe` + `AccessibilityClickSink` + coordinator action/direction (+ tests).
+3. Main screen: Status switch, `Where to scroll` card, dim/sync rules, copy.
+4. Panel settings switch + direction; hand, notification, failure copy.
+5. Docs/README/release notes check against the build; device verification; 1.7.0.

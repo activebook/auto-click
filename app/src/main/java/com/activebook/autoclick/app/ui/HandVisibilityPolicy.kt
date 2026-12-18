@@ -10,7 +10,7 @@ data class HandSyncDecision(
 /**
  * Reconciles floating-hand visibility from permission transitions and the persisted preference.
  *
- * The floating hand requires both `Display over other apps` and `Accessibility: AutoClick taps`.
+ * The floating hand requires both `Display over other apps` and `Accessibility: AutoClick`.
  * Whenever the pair transitions to granted, any prior hidden preference is reset so the hand
  * immediately confirms both permissions work; when either permission is lost, the overlay is
  * detached.

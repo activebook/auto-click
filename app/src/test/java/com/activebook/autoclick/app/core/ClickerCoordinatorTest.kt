@@ -1,14 +1,20 @@
 package com.activebook.autoclick.app.core
 
 import com.activebook.autoclick.app.domain.geometry.RelativePoint
+import com.activebook.autoclick.app.domain.geometry.ScrollGeometry
 import com.activebook.autoclick.app.domain.geometry.ScreenPoint
 import com.activebook.autoclick.app.domain.geometry.ScreenRect
+import com.activebook.autoclick.app.domain.model.ClickerAction
 import com.activebook.autoclick.app.domain.model.ClickerConfig
 import com.activebook.autoclick.app.domain.model.ClickerState
 import com.activebook.autoclick.app.domain.model.FailureReason
+import com.activebook.autoclick.app.domain.model.ScrollDirection
 import com.activebook.autoclick.app.domain.model.TargetMode
 import com.activebook.autoclick.app.domain.model.TapOutcome
 import com.activebook.autoclick.app.domain.model.TapResult
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -16,10 +22,19 @@ import org.junit.Test
 
 class ClickerCoordinatorTest {
 
+    private data class SwipeCall(
+        val fromX: Float,
+        val fromY: Float,
+        val toX: Float,
+        val toY: Float,
+        val durationMs: Long,
+    )
+
     private class FakeSink : ClickSink {
         override var isConnected: Boolean = true
 
         val taps = mutableListOf<Pair<Float, Float>>()
+        val swipes = mutableListOf<SwipeCall>()
         val pendingResults = mutableListOf<(TapResult) -> Unit>()
         var acceptRequests = true
 
@@ -30,6 +45,19 @@ class ClickerCoordinatorTest {
             onResult: (TapResult) -> Unit,
         ): Boolean {
             taps += x to y
+            pendingResults += onResult
+            return acceptRequests
+        }
+
+        override fun swipe(
+            fromX: Float,
+            fromY: Float,
+            toX: Float,
+            toY: Float,
+            durationMs: Long,
+            onResult: (TapResult) -> Unit,
+        ): Boolean {
+            swipes += SwipeCall(fromX, fromY, toX, toY, durationMs)
             pendingResults += onResult
             return acceptRequests
         }
@@ -87,6 +115,19 @@ class ClickerCoordinatorTest {
 
         val state: ClickerState get() = coordinator.state.value
     }
+
+    private fun scrollConfig(
+        direction: ScrollDirection = ScrollDirection.DOWN,
+        stopAfterTaps: Int = 0,
+    ): ClickerConfig = ClickerConfig.ofSeconds(
+        cellIndex = 4,
+        intervalSeconds = 1,
+        stopAfterTaps = stopAfterTaps,
+        hapticOnTap = true,
+        flashOnTap = true,
+        action = ClickerAction.SCROLL,
+        scrollDirection = direction,
+    )
 
     @Test
     fun `start fails without an accessibility sink`() {
@@ -504,5 +545,168 @@ class ClickerCoordinatorTest {
         harness.coordinator.start()
         assertEquals(1, harness.tickers.size)
         assertTrue((harness.state as ClickerState.Running).paused)
+    }
+
+    @Test
+    fun `a scroll tick dispatches one swipe through the centre in the chosen direction`() {
+        val harness = Harness(scrollConfig(ScrollDirection.DOWN))
+        harness.coordinator.start()
+        harness.tickers.single().fire()
+
+        // 1080x1920 usable area: centre (540, 960), half-span 25 % = 480 / 240.
+        // "Down" means the page moves down, so the finger swipes from below the centre upwards.
+        assertEquals(1, harness.sink.swipes.size)
+        assertTrue(harness.sink.taps.isEmpty())
+        val swipe = harness.sink.swipes.single()
+        assertEquals(540f, swipe.fromX, 0.01f)
+        assertEquals(1440f, swipe.fromY, 0.01f)
+        assertEquals(540f, swipe.toX, 0.01f)
+        assertEquals(480f, swipe.toY, 0.01f)
+        assertEquals(ScrollGeometry.SWIPE_DURATION_MS, swipe.durationMs)
+
+        harness.sink.deliverLatest()
+        val running = harness.state as ClickerState.Running
+        assertEquals(1L, running.tapCount)
+        assertEquals(TapOutcome.DELIVERED, running.lastOutcome)
+    }
+
+    @Test
+    fun `the scroll swipe is resolved from the live area on every tick`() {
+        val harness = Harness(scrollConfig(ScrollDirection.DOWN))
+        harness.coordinator.start()
+        harness.area = ScreenRect(0f, 200f, 1080f, 1720f)
+        harness.tickers.single().fire()
+
+        val swipe = harness.sink.swipes.single()
+        // New centre (540, 960), height 1520, half-span = 380: from (540, 1340) to (540, 580).
+        assertEquals(540f, swipe.fromX, 0.01f)
+        assertEquals(1340f, swipe.fromY, 0.01f)
+        assertEquals(540f, swipe.toX, 0.01f)
+        assertEquals(580f, swipe.toY, 0.01f)
+    }
+
+    @Test
+    fun `the budget counts delivered scrolls, not ticks`() {
+        val harness = Harness(scrollConfig(stopAfterTaps = 2))
+        harness.coordinator.start()
+
+        repeat(2) {
+            harness.tickers.single().fire()
+            harness.sink.deliverLatest()
+        }
+
+        val state = harness.state
+        assertTrue(state is ClickerState.Finished)
+        assertEquals(2L, (state as ClickerState.Finished).tapCount)
+        assertEquals(2, harness.sink.swipes.size)
+        assertTrue(harness.sink.taps.isEmpty())
+        assertTrue(harness.tickers.single().stopped)
+
+        // A tick after the budget was spent must not produce a third swipe.
+        harness.tickers.single().fire()
+        assertEquals(2, harness.sink.swipes.size)
+    }
+
+    @Test
+    fun `a scroll skipped because the hand is in the way does not spend the budget`() {
+        val harness = Harness(scrollConfig(stopAfterTaps = 1))
+        harness.coordinator.start()
+        val ticker = harness.tickers.single()
+
+        harness.overlap = true
+        ticker.fire()
+        val running = harness.state as ClickerState.Running
+        assertEquals(0L, running.tapCount)
+        assertEquals(1L, running.skippedTicks)
+        assertEquals(TapOutcome.SKIPPED_BY_BUBBLE, running.lastOutcome)
+        assertTrue(harness.sink.swipes.isEmpty())
+
+        harness.overlap = false
+        ticker.fire()
+        harness.sink.deliverLatest()
+
+        val state = harness.state
+        assertTrue(state is ClickerState.Finished)
+        assertEquals(1L, (state as ClickerState.Finished).tapCount)
+        assertEquals(1, harness.sink.swipes.size)
+    }
+
+    @Test
+    fun `a bubble over the swipe path refuses a scroll run at start`() {
+        val harness = Harness(scrollConfig()).apply { overlap = true }
+        harness.coordinator.start()
+
+        val state = harness.state
+        assertTrue(state is ClickerState.Error)
+        assertEquals(FailureReason.TARGET_COVERED_BY_BUBBLE, (state as ClickerState.Error).reason)
+        assertTrue(harness.tickers.isEmpty())
+        assertTrue(harness.sink.swipes.isEmpty())
+    }
+
+    @Test
+    fun `applyConfig updates the scroll direction mid-run and never the action`() {
+        val harness = Harness(scrollConfig(ScrollDirection.DOWN))
+        harness.coordinator.start()
+        harness.tickers.single().fire()
+        harness.sink.deliverLatest()
+
+        // A config that tries to switch to Tap and turn Up: only the direction may take effect.
+        val changed = ClickerConfig.ofSeconds(
+            cellIndex = 4,
+            intervalSeconds = 1,
+            stopAfterTaps = 0,
+            hapticOnTap = true,
+            flashOnTap = true,
+            action = ClickerAction.TAP,
+            scrollDirection = ScrollDirection.UP,
+        )
+        harness.config = changed
+        harness.coordinator.applyConfig(changed)
+        harness.tickers.single().fire()
+
+        // No new ticker: a direction change must not re-anchor the schedule.
+        assertEquals(1, harness.tickers.size)
+        assertEquals(2, harness.sink.swipes.size)
+        assertTrue("a live run must not turn into taps", harness.sink.taps.isEmpty())
+        val swipe = harness.sink.swipes[1]
+        assertEquals(540f, swipe.fromX, 0.01f)
+        assertEquals(480f, swipe.fromY, 0.01f)
+        assertEquals(1440f, swipe.toY, 0.01f)
+    }
+
+    @Test
+    fun `switching to scroll while idle takes effect on the next start`() {
+        val harness = Harness()
+        val scroll = scrollConfig(ScrollDirection.RIGHT)
+        harness.config = scroll
+        harness.coordinator.applyConfig(scroll)
+
+        harness.coordinator.start()
+        harness.tickers.single().fire()
+
+        // Right = the page moves right, so the finger swipes from right of centre to the left.
+        assertEquals(1, harness.sink.swipes.size)
+        assertTrue(harness.sink.taps.isEmpty())
+        val swipe = harness.sink.swipes.single()
+        assertEquals(810f, swipe.fromX, 0.01f)
+        assertEquals(960f, swipe.fromY, 0.01f)
+        assertEquals(270f, swipe.toX, 0.01f)
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun `a delivered scroll emits the swipe start point for the flash ring`() = runTest {
+        val harness = Harness(scrollConfig(ScrollDirection.LEFT))
+        val seen = mutableListOf<ScreenPoint>()
+        val collector = launch(UnconfinedTestDispatcher(testScheduler)) {
+            harness.coordinator.tapEvents.collect { seen += it }
+        }
+        harness.coordinator.start()
+        harness.tickers.single().fire()
+        harness.sink.deliverLatest()
+        collector.cancel()
+
+        // Left = the page moves left, so the finger swipes from left of centre to the right.
+        assertEquals(listOf(ScreenPoint(270f, 960f)), seen)
     }
 }
