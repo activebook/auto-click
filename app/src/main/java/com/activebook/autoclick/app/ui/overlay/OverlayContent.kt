@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -523,12 +524,11 @@ private fun SettingsPanel(
                 }
             }
 
-            // The same persisted action as the app's Status switch; locked while running.
+            // The same persisted action as the app's Control switch; locked while running.
             ActionSwitch(
                 selected = config.action,
                 onSelect = onActionSelected,
                 enabled = !running,
-                height = 36.dp,
             )
 
             if (config.isScrolling) {
@@ -541,7 +541,6 @@ private fun SettingsPanel(
                 DirectionRow(
                     selected = config.scrollDirection,
                     onSelect = onScrollDirection,
-                    enabled = true,
                 )
             } else {
                 Text(
@@ -557,8 +556,8 @@ private fun SettingsPanel(
                     onSelect = onSelectCell,
                     pointMarker = if (config.isExactPoint) config.point else null,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(150.dp),
+                        .align(Alignment.CenterHorizontally)
+                        .size(132.dp),
                 )
             }
 
@@ -586,7 +585,8 @@ private fun SettingsPanel(
                         text = "${config.intervalSeconds}s",
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.width(46.dp),
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.width(40.dp),
                     )
                     StepButton(
                         label = "+",
@@ -621,7 +621,7 @@ private fun StepButton(
 
     Box(
         modifier = Modifier
-            .size(38.dp)
+            .size(34.dp)
             .clip(CircleShape)
             .background(containerColor)
             .clickable(enabled = enabled, onClick = onClick)
@@ -630,7 +630,7 @@ private fun StepButton(
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleSmall,
             color = contentColor,
         )
     }

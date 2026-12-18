@@ -2,6 +2,7 @@ package com.activebook.autoclick.app.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -21,24 +22,23 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,11 +46,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -63,7 +66,7 @@ import com.activebook.autoclick.app.domain.model.ScrollDirection
 import com.activebook.autoclick.app.domain.model.TargetMode
 import com.activebook.autoclick.app.ui.components.ActionSwitch
 import com.activebook.autoclick.app.ui.components.ChevronDownGlyph
-import com.activebook.autoclick.app.ui.components.DirectionPad
+import com.activebook.autoclick.app.ui.components.DirectionRow
 import com.activebook.autoclick.app.ui.components.HandGlyph
 import com.activebook.autoclick.app.ui.components.NineGrid
 import kotlin.math.roundToInt
@@ -108,10 +111,6 @@ fun MainScreen(
 ) {
     val running = state is ClickerState.Running
     val scrolling = config.isScrolling
-    // While idle both config cards stay tappable: touching the inactive one switches the action.
-    // While running the action is locked, so only the active card still edits live.
-    val tapCardEnabled = !running || !scrolling
-    val scrollCardEnabled = !running || scrolling
     // Two switches actually gate AutoClick: Access for the gesture itself, and Display over other
     // apps for the floating hand. Notifications and the battery exemption are comfort only.
     val canStart = permissions.accessibility && permissions.overlay
@@ -121,7 +120,7 @@ fun MainScreen(
     val scrollState = rememberScrollState()
     var permissionsExpanded by remember(allPermissions) { mutableStateOf(!allPermissions) }
 
-    // One composable, two places: while something is still off it belongs directly under Status,
+    // One composable, two places: while something is still off it belongs directly under Control,
     // because that is the first thing worth acting on. Once all four are on there is nothing left
     // to do, so it drops to the bottom of the page.
     val permissionsSection: @Composable () -> Unit = {
@@ -147,7 +146,7 @@ fun MainScreen(
     ) {
         Header()
 
-        StatusCard(
+        ControlCard(
             config = config,
             state = state,
             running = running,
@@ -186,86 +185,83 @@ fun MainScreen(
             )
         }
 
-        SectionCard(
-            title = "Where to tap",
-            subtitle = "A cell centre, or any spot you point at.",
-            modifier = Modifier.alpha(if (scrolling) 0.5f else 1f),
-        ) {
-            // Compact on purpose: this is an indicator of *where* the tap lands, not a control
-            // surface the size of the screen. A small square next to the description reads faster.
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
+        // Only the card for the current action is shown; the other is hidden, not dimmed.
+        if (scrolling) {
+            SectionCard(
+                title = "Where to scroll",
+                subtitle = "Direction the page moves. Every swipe runs through the centre of the screen.",
             ) {
-                NineGrid(
-                    selectedIndex = config.cellIndex,
-                    onSelect = onCellSelected,
-                    pointMarker = if (config.isExactPoint) config.point else null,
-                    modifier = Modifier.size(132.dp),
-                    enabled = tapCardEnabled,
+                DirectionRow(
+                    selected = config.scrollDirection,
+                    onSelect = onScrollDirection,
                 )
-
-                Spacer(modifier = Modifier.width(16.dp))
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (config.isExactPoint) {
-                            "Exact spot"
-                        } else {
-                            GridGeometry.cellName(config.cellIndex)
-                        },
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
+            }
+        } else {
+            SectionCard(
+                title = "Where to tap",
+                subtitle = "A cell centre, or any spot you point at.",
+            ) {
+                // Compact on purpose: this is an indicator of *where* the tap lands, not a control
+                // surface the size of the screen. A small square next to the description reads faster.
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    NineGrid(
+                        selectedIndex = config.cellIndex,
+                        onSelect = onCellSelected,
+                        pointMarker = if (config.isExactPoint) config.point else null,
+                        modifier = Modifier.size(120.dp),
                     )
-                    Text(
-                        text = if (config.isExactPoint) {
-                            percentOf(config.point.x) + " · " + percentOf(config.point.y) +
-                                " from the top-left of the screen"
-                        } else {
-                            "Its centre is pressed."
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+
+                    Spacer(modifier = Modifier.width(14.dp))
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (config.isExactPoint) {
+                                "Exact spot"
+                            } else {
+                                GridGeometry.cellName(config.cellIndex)
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = if (config.isExactPoint) {
+                                percentOf(config.point.x) + " · " + percentOf(config.point.y) +
+                                    " from the top-left of the screen"
+                            } else {
+                                "Its centre is pressed."
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Two entries instead of one generic "pick on screen": the mode is decided *before*
+                // the screen is covered, so the picker never has to ask a question while it is in the
+                // way of the very thing being picked. The filled one is the live mode.
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TargetPickButton(
+                        text = "Pick a cell",
+                        active = !config.isExactPoint,
+                        onClick = { onPickTarget(TargetMode.CELL) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    TargetPickButton(
+                        text = "Pick exact spot",
+                        active = config.isExactPoint,
+                        onClick = { onPickTarget(TargetMode.POINT) },
+                        modifier = Modifier.weight(1f),
                     )
                 }
             }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Two entries instead of one generic "pick on screen": the mode is decided *before*
-            // the screen is covered, so the picker never has to ask a question while it is in the
-            // way of the very thing being picked. The filled one is the live mode.
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                TargetPickButton(
-                    text = "Pick a cell",
-                    active = !config.isExactPoint,
-                    enabled = tapCardEnabled,
-                    onClick = { onPickTarget(TargetMode.CELL) },
-                    modifier = Modifier.weight(1f),
-                )
-                TargetPickButton(
-                    text = "Pick exact spot",
-                    active = config.isExactPoint,
-                    enabled = tapCardEnabled,
-                    onClick = { onPickTarget(TargetMode.POINT) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-
-        SectionCard(
-            title = "Where to scroll",
-            subtitle = "Direction the page moves.",
-            modifier = Modifier.alpha(if (scrolling) 1f else 0.5f),
-        ) {
-            DirectionPad(
-                selected = config.scrollDirection,
-                onSelect = onScrollDirection,
-                enabled = scrollCardEnabled,
-            )
         }
 
         IntervalCard(
@@ -281,7 +277,7 @@ fun MainScreen(
         )
 
         // Folded and last only once everything is on — see the note where `permissionsSection` is
-        // defined: while a switch is off this card sits right below Status instead.
+        // defined: while a switch is off this card sits right below Control instead.
         if (allPermissions) permissionsSection()
 
         Text(
@@ -320,7 +316,7 @@ private fun Header() {
 }
 
 @Composable
-private fun StatusCard(
+private fun ControlCard(
     config: ClickerConfig,
     state: ClickerState,
     running: Boolean,
@@ -334,7 +330,7 @@ private fun StatusCard(
     onOpenOverlay: () -> Unit,
 ) {
     val scrolling = config.isScrolling
-    SectionCard(title = "Status", subtitle = null) {
+    SectionCard(title = "Control", subtitle = null) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             val (dotColor, headline) = when (state) {
                 is ClickerState.Running -> if (state.paused) {
@@ -390,7 +386,7 @@ private fun StatusCard(
 
         Button(
             onClick = if (running) onStop else onStart,
-            modifier = Modifier.fillMaxWidth().height(52.dp),
+            modifier = Modifier.fillMaxWidth().height(46.dp),
             enabled = running || canStart,
             colors = if (running) {
                 ButtonDefaults.buttonColors(
@@ -687,55 +683,31 @@ private fun IntervalCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             INTERVAL_PRESETS.forEach { preset ->
-                AssistChip(
+                PresetChip(
+                    text = "${preset}s",
+                    selected = preset == config.intervalSeconds,
                     onClick = { onIntervalSeconds(preset) },
-                    label = { Text("${preset}s") },
-                    colors = if (preset == config.intervalSeconds) {
-                        AssistChipDefaults.assistChipColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            labelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        )
-                    } else {
-                        AssistChipDefaults.assistChipColors()
-                    },
                 )
             }
         }
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = text,
-                onValueChange = { value ->
-                    text = value.filter(Char::isDigit).take(4)
-                },
-                label = { Text("Seconds") },
-                singleLine = true,
-                isError = text.isNotEmpty() && !valid,
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Number,
-                    imeAction = ImeAction.Done,
-                ),
-                keyboardActions = KeyboardActions(
-                    onDone = {
-                        if (valid && parsed != config.intervalSeconds) {
-                            parsed?.let(onIntervalSeconds)
-                        }
-                        focusManager.clearFocus()
-                    },
-                ),
-                modifier = Modifier.width(150.dp),
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-            TextButton(
-                onClick = { parsed?.let(onIntervalSeconds) },
-                enabled = valid && parsed != config.intervalSeconds,
-            ) {
-                Text("Apply")
-            }
-        }
+        CompactNumberRow(
+            label = "Seconds",
+            value = text,
+            onValueChange = { value -> text = value.filter(Char::isDigit).take(4) },
+            isError = text.isNotEmpty() && !valid,
+            applyEnabled = valid && parsed != config.intervalSeconds,
+            onApply = { parsed?.let(onIntervalSeconds) },
+            onDone = {
+                if (valid && parsed != config.intervalSeconds) {
+                    parsed?.let(onIntervalSeconds)
+                }
+                focusManager.clearFocus()
+            },
+        )
 
         Text(
             text = "${ClickerConfig.MIN_INTERVAL_SECONDS}–${ClickerConfig.MAX_INTERVAL_SECONDS} s",
@@ -753,62 +725,34 @@ private fun IntervalCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             TAP_BUDGET_PRESETS.forEach { preset ->
-                AssistChip(
+                PresetChip(
+                    text = when (preset) {
+                        0 -> "Never"
+                        else -> "$preset"
+                    },
+                    selected = preset == config.stopAfterTaps,
                     onClick = { onStopAfterTaps(preset) },
-                    label = {
-                        Text(
-                            when (preset) {
-                                0 -> "Never"
-                                else -> "$preset"
-                            },
-                        )
-                    },
-                    colors = if (preset == config.stopAfterTaps) {
-                        AssistChipDefaults.assistChipColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            labelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        )
-                    } else {
-                        AssistChipDefaults.assistChipColors()
-                    },
                 )
             }
         }
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = budgetText,
-                onValueChange = { value ->
-                    budgetText = value.filter(Char::isDigit).take(6)
-                },
-                label = { Text(if (config.isScrolling) "Scrolls" else "Taps") },
-                singleLine = true,
-                isError = budgetText.isNotEmpty() && !budgetValid,
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Number,
-                    imeAction = ImeAction.Done,
-                ),
-                keyboardActions = KeyboardActions(
-                    onDone = {
-                        if (budgetValid && budgetParsed != config.stopAfterTaps) {
-                            budgetParsed?.let(onStopAfterTaps)
-                        }
-                        focusManager.clearFocus()
-                    },
-                ),
-                modifier = Modifier.width(150.dp),
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-            TextButton(
-                onClick = { budgetParsed?.let(onStopAfterTaps) },
-                enabled = budgetValid && budgetParsed != config.stopAfterTaps,
-            ) {
-                Text("Apply")
-            }
-        }
+        CompactNumberRow(
+            label = if (config.isScrolling) "Scrolls" else "Taps",
+            value = budgetText,
+            onValueChange = { value -> budgetText = value.filter(Char::isDigit).take(6) },
+            isError = budgetText.isNotEmpty() && !budgetValid,
+            applyEnabled = budgetValid && budgetParsed != config.stopAfterTaps,
+            onApply = { budgetParsed?.let(onStopAfterTaps) },
+            onDone = {
+                if (budgetValid && budgetParsed != config.stopAfterTaps) {
+                    budgetParsed?.let(onStopAfterTaps)
+                }
+                focusManager.clearFocus()
+            },
+        )
 
         Text(
             text = "0–${ClickerConfig.MAX_STOP_AFTER_TAPS} $noun · 0 = never",
@@ -825,6 +769,112 @@ private fun IntervalCard(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+}
+
+/** A slim preset chip: 30 dp tall, 12 sp label, filled `primary` when selected like the switch. */
+@Composable
+private fun PresetChip(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(8.dp)
+    val container = if (selected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
+    val borderColor = if (selected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.outlineVariant
+    }
+    val content = if (selected) {
+        MaterialTheme.colorScheme.onPrimary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Box(
+        modifier = Modifier
+            .height(30.dp)
+            .clip(shape)
+            .background(container)
+            .border(1.dp, borderColor, shape)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text = text, style = MaterialTheme.typography.labelMedium, color = content)
+    }
+}
+
+/** A label, a compact 36 dp numeric field and an Apply button on one line. */
+@Composable
+private fun CompactNumberRow(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    isError: Boolean,
+    applyEnabled: Boolean,
+    onApply: () -> Unit,
+    onDone: () -> Unit,
+) {
+    val shape = RoundedCornerShape(10.dp)
+    val borderColor = if (isError) {
+        MaterialTheme.colorScheme.error
+    } else {
+        MaterialTheme.colorScheme.outlineVariant
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+        )
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+            ),
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Number,
+                imeAction = ImeAction.Done,
+            ),
+            keyboardActions = KeyboardActions(onDone = { onDone() }),
+            modifier = Modifier
+                .width(84.dp)
+                .height(36.dp)
+                .semantics { contentDescription = label },
+            decorationBox = { innerTextField ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(shape)
+                        .border(1.dp, borderColor, shape)
+                        .padding(horizontal = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    innerTextField()
+                }
+            },
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        FilledTonalButton(
+            onClick = onApply,
+            enabled = applyEnabled,
+            modifier = Modifier.height(36.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp),
+        ) {
+            Text(text = "Apply", style = MaterialTheme.typography.labelMedium)
+        }
     }
 }
 
@@ -875,8 +925,8 @@ private fun SectionCard(
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
@@ -897,15 +947,13 @@ private fun SectionCard(
 private fun TargetPickButton(
     text: String,
     active: Boolean,
-    enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Button(
         onClick = onClick,
-        enabled = enabled,
-        modifier = modifier.height(44.dp),
-        contentPadding = PaddingValues(horizontal = 10.dp),
+        modifier = modifier.height(36.dp),
+        contentPadding = PaddingValues(horizontal = 8.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = if (active) {
                 MaterialTheme.colorScheme.primary
@@ -919,7 +967,7 @@ private fun TargetPickButton(
             },
         ),
     ) {
-        Text(text = text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        Text(text = text, style = MaterialTheme.typography.labelMedium, maxLines = 1)
     }
 }
 

@@ -50,30 +50,13 @@ interface DisplayProvider {
     fun overlayArea(): ScreenRect = usableArea()
 }
 
-/** Lets the engine know whether its own floating bubble sits on top of the target or swipe path. */
+/**
+ * Lets the engine know whether its own floating bubble sits on top of the tap target.
+ *
+ * Tap mode only: a tap is aimed at a point, and injecting a touch into our own touchable bubble
+ * would consume it silently. A scroll is a swipe through the centre of the screen and is never
+ * checked against the hand — the hand's position does not matter for scrolling.
+ */
 interface OverlayGuard {
     fun overlaps(point: ScreenPoint): Boolean
-
-    /**
-     * Whether any part of the segment from [from] to [to] passes under the floating controls.
-     * Samples [SWIPE_GUARD_SAMPLES] evenly spaced points (both ends included) along the segment
-     * and asks [overlaps] for each, so a swipe that merely crosses the hand is caught too.
-     */
-    fun overlapsSwipe(from: ScreenPoint, to: ScreenPoint): Boolean {
-        val steps = SWIPE_GUARD_SAMPLES - 1
-        for (i in 0..steps) {
-            val t = i.toFloat() / steps
-            val point = ScreenPoint(
-                x = from.x + (to.x - from.x) * t,
-                y = from.y + (to.y - from.y) * t,
-            )
-            if (overlaps(point)) return true
-        }
-        return false
-    }
-
-    companion object {
-        /** Both ends plus three interior points (0 %, 25 %, 50 %, 75 %, 100 %). */
-        const val SWIPE_GUARD_SAMPLES = 5
-    }
 }

@@ -1,6 +1,6 @@
 # AutoClick — Design & UX
 
-**Version 1.7.0** · `com.activebook.autoclick.app` · Android 8.0+ · English only
+**Version 1.7.1** · `com.activebook.autoclick.app` · Android 8.0+ · English only
 
 This document is the product and interaction design of AutoClick: what the app is, how each surface
 behaves, what every pixel and every word is for. It is written to be sufficient on its own — an
@@ -118,18 +118,19 @@ both survive rotation. The committed touch is mapped with the window's own locat
 ROM that insets the window instead of drawing behind its bars cannot shift the target by the height
 of the status bar.
 
-### 2.4 The scroll directions (1.7.0)
+### 2.4 The scroll directions (1.7.0, slimmed 1.7.1)
 
 A scroll is not aimed at a point: it is a **swipe** across the screen. The user picks one of four
-directions — **left, right, up, down** — in the **Where to scroll** card: four icon-only buttons in
-a d-pad (`↑` top-centre; `← ↓ →` second row), each 48 dp tall and of equal width, only an arrow
-glyph. Selected = filled `primary` with an `onPrimary` arrow; unselected = `surfaceVariant` with an
-`onSurfaceVariant` arrow. Content descriptions `Scroll left` / `Scroll right` / `Scroll up` /
-`Scroll down`. Default: **Down**.
+directions — **left, right, up, down** — in the **Where to scroll** card: **one slim row** of four
+equal-width icon-only buttons ordered spatially **`← ↑ ↓ →`**, each 36 dp tall, 10 dp radius, 6 dp
+apart, only an arrow glyph (18 dp). Selected = filled `primary` with an `onPrimary` arrow;
+unselected = `surfaceVariant` with an `onSurfaceVariant` arrow. Content descriptions `Scroll left`
+/ `Scroll right` / `Scroll up` / `Scroll down`. Default: **Down**.
 
 **The arrow is the way the page moves, not the way the finger moves.** `Down` means "see content
 further down" — the finger swipes **up**, exactly like scrolling a feed with your thumb. The card's
-subtitle says it in four words: `Direction the page moves.`
+subtitle says it in two short sentences: `Direction the page moves. Every swipe runs through the
+centre of the screen.`
 
 | Direction (page moves) | Finger swipe | From → to (usable area; cx = centre x, cy = centre y) |
 |---|---|---|
@@ -144,26 +145,26 @@ edge, so it can never pull the status-bar shade or trip the gesture-navigation h
 gestures, and it is long enough to read as a decisive scroll rather than a drag. Geometry is
 re-resolved from live metrics at every tick, like a cell or a point.
 
-### 2.5 The action: tap or scroll (1.7.0)
+### 2.5 The action: tap or scroll (1.7.0, hidden-card rule 1.7.1)
 
 AutoClick does one of two **actions** — **Tap** or **Scroll** — chosen by a two-segment switch
-`Tap | Scroll` in the **Status** card, directly above the Start button:
+`Tap | Scroll` in the **Control** card, directly above the Start button:
 
 | Rule | Behaviour |
 |---|---|
-| Look | Two equal 40 dp halves; selected = `primary` / `onPrimary`, unselected = `surfaceVariant` / `onSurfaceVariant` — the same filled/unfilled language as `Pick a cell ｜ Pick exact spot` |
-| What the button says | Idle: `Start tapping` / `Start scrolling`; running: `Stop tapping` / `Stop scrolling`. The status headline reads `Tapping` / `Scrolling` |
+| Look | Two equal 34 dp halves, 10 dp radius, `labelMedium`; selected = `primary` / `onPrimary`, unselected = `surfaceVariant` / `onSurfaceVariant` — the same filled/unfilled language as `Pick a cell ｜ Pick exact spot` |
+| What the button says | Idle: `Start tapping` / `Start scrolling`; running: `Stop tapping` / `Stop scrolling`. The headline reads `Tapping` / `Scrolling` |
 | While running | **Locked** (dimmed, inert): the action is chosen while idle, never switched under a live run. The active config card still edits live (cell / direction / interval) |
-| Touching a config card | Makes that card the action: a direction in **Where to scroll** selects Scroll and that direction; the grid, `Pick a cell` or `Pick exact spot` in **Where to tap** selects Tap |
-| The other card | Drawn at ~50 % alpha. While idle it stays tappable — touching it switches the action; while running it is inert |
+| The other card | **Hidden**, not dimmed (1.7.1): only the card for the current action is rendered — **Where to tap** for Tap, **Where to scroll** for Scroll. Switching the action is the switch's job alone |
 | Pickers | `Pick a cell` / `Pick exact spot` set Tap before opening the picker (the picker has no mode switch, by design) |
 
-Why a switch in the Status card and not two Start buttons: the app keeps **one** primary button, and
+Why a switch in the Control card and not two Start buttons: the app keeps **one** primary button, and
 the choice sits right next to the button it changes; the same persisted `action` then drives the
 hand's play button and the panel's settings page for free. Two Start buttons were rejected (two
-competing primary CTAs; the hand's single play button still needs a stored action), and tabs inside
-one card were rejected (contradicts the stacked `Where to tap` / `Where to scroll` cards and hides
-half the config behind a tab).
+competing primary CTAs; the hand's single play button still needs a stored action); showing both
+config cards with the inactive one at 50 % alpha was rejected in 1.7.1 (it reads as clutter and
+invites tapping a dead control — the inactive card is hidden instead); tabs inside one card remain
+rejected (the switch already is the tab bar).
 
 ---
 
@@ -174,8 +175,8 @@ half the config behind a tab).
 | Unit | Whole **seconds**. No milliseconds, no minutes, no unit selector |
 | Range | **1 s … 3600 s** (one hour) |
 | Default | **1 s** |
-| Presets | `1s 2s 5s 10s 30s 60s` chips, horizontally scrollable; the active one uses `primaryContainer` |
-| Free entry | A 150 dp `OutlinedTextField`, numeric keyboard, digits only, max 4 characters. `isError` while non-empty and out of range. `Apply` is enabled only when the value parses, is in range, and *differs from the current value* |
+| Presets | `1s 2s 5s 10s 30s 60s` chips, horizontally scrollable; compact `PresetChip`: 30 dp tall, `labelMedium`, 8 dp radius, 1 dp border (`outlineVariant`) on `surface`; active = filled `primary` / `onPrimary` (1.7.1) |
+| Free entry | One line: `Seconds` label + an 84 × 36 dp `BasicTextField` (10 dp radius, 1 dp border, numeric keyboard, digits only, max 4 characters) + a 36 dp `FilledTonalButton` `Apply`. Error border (`error`) while non-empty and out of range. `Apply` is enabled only when the value parses, is in range, and *differs from the current value* (1.7.1; was a 150 dp `OutlinedTextField`) |
 | Hint | `1–3600 s` under the field — the whole validation story in five characters |
 | Mid-session edits | In the panel's settings page, `−` / `+` step the interval by 1 s. A running session picks up the new value on its next tick; the tap loop keeps running while you edit |
 
@@ -234,10 +235,11 @@ whenever either permission is revoked, the hand hides and stops tapping immediat
 | Hand is **not** over the target | Normal ticking |
 | Hand **is** over the target when Start is pressed | Start is **refused**, state `Error`, message `The floating hand is in the way. Drag it away, then start again.` plus a tip `Tip: drag the hand to the opposite edge, then press start again.` |
 | Hand is dragged onto the target **while running** | That tick is **skipped and counted** (`n skipped`), never dispatched. The gesture is never sent into our own window |
-| Hand is over the **swipe path** (scroll mode, 1.7.0) | The same rules: refused at Start, skipped and counted while running. The guard samples five points along the swipe segment |
+| **Scroll mode** (1.7.1) | The guard is **never** applied. A scroll is a swipe through the centre of the screen, so where the hand sits does not matter — a scroll run can start and keeps ticking even with the hand anywhere |
 
-That last row is the difference between an auto-tapper that looks broken and one that behaves:
-injecting a touch into a touchable overlay would consume it silently.
+The guard exists for one reason: injecting a tap into our own touchable overlay would swallow it
+silently. A swipe through the screen centre does not aim at the hand, so scroll mode is not checked
+at all (1.7.1; 1.7.0 had wrongly extended the guard to the swipe path).
 
 ### 4.4 The countdown ring
 
@@ -291,10 +293,10 @@ they are tapping.
 | Header | `Settings` (titleSmall, semibold) on the left; `Open` and `Done` pills on the right, 6 dp apart |
 | `Open` | Outlined pill (`1 dp outlineVariant`, `onSurface` label): collapses the panel, then launches the full app |
 | `Done` | Filled `primaryContainer` pill: returns to the controls page |
-| **Action** *(1.7.0)* | A compact `Tap ｜ Scroll` two-segment switch under the header (equal halves, selected = `primary` / `onPrimary`, unselected = `surfaceVariant` / `onSurfaceVariant`). It sets the same persisted action as the app's Status switch, and is **locked** (dimmed, inert) while running |
-| Target *(Tap)* | A nine-grid filling the panel width, **150 dp** tall. In exact mode it carries the same pin at the same fraction and no cell is highlighted; tapping any cell switches back to coarse aiming |
-| Direction *(Scroll)* | `Direction` label + the same four arrow buttons as the app's **Where to scroll** card, compact (40 dp) in one row; selected = filled `primary` with `onPrimary` arrow; tapping a direction applies on the next tick |
-| Interval | `Every` label, `−` / `+` 38 dp step buttons around a 46 dp read-out (`3s`), clamped at 1 s and 3600 s (disabled, not hidden) |
+| **Action** *(1.7.0)* | A compact `Tap ｜ Scroll` two-segment switch under the header (34 dp, `labelMedium`; selected = `primary` / `onPrimary`, unselected = `surfaceVariant` / `onSurfaceVariant`). It sets the same persisted action as the app's Control switch, and is **locked** (dimmed, inert) while running |
+| Target *(Tap)* | A nine-grid, **132 dp** square, centred. In exact mode it carries the same pin at the same fraction and no cell is highlighted; tapping any cell switches back to coarse aiming |
+| Direction *(Scroll)* | `Direction` label + the same single-row `DirectionRow` as the app's **Where to scroll** card (four 36 dp arrow buttons, `← ↑ ↓ →`); selected = filled `primary` with `onPrimary` arrow; tapping a direction applies on the next tick |
+| Interval | `Every` label, `−` / `+` 34 dp step buttons around a 40 dp read-out (`3s`), clamped at 1 s and 3600 s (disabled, not hidden) |
 | Summary | **none** — the grid shows the cell, the arrows show the direction, the stepper shows the seconds; an echo of the same facts was the third copy |
 
 ### 5.3 Hiding the hand (1.6.2, reworked 1.6.3)
@@ -337,19 +339,20 @@ cycles.
 ## 6. The app screen
 
 One scrolling page, top to bottom, 20 dp horizontal padding, 14 dp between cards. Card style is
-uniform: `RoundedCornerShape(20.dp)`, `surface`, 1 dp `outlineVariant`, **0 elevation**, 16 dp inner
-padding, title `titleMedium`, subtitle `bodySmall` in `onSurfaceVariant`.
+uniform: `RoundedCornerShape(20.dp)`, `surface`, 1 dp `outlineVariant`, **0 elevation**, 16 dp
+horizontal / 14 dp vertical inner padding, 10 dp between children, title `titleMedium`, subtitle
+`bodySmall` in `onSurfaceVariant`.
 
 | # | Section | Content |
 |---|---|---|
 | 1 | Header | 48 dp `primary` disc with the hand glyph + `AutoClick` (`headlineSmall`) + `Auto tap & scroll` (1.7.0; was `Nine-grid auto tap`) |
-| 2 | **Status** | State dot + one of `Tapping` / `Scrolling` / `Paused` / `Finished` / `Needs attention` / `Idle`; right side `Every 3s`; **no detail paragraph** — the word and the button already say everything, and a failure sentence appears only on error; the `Tap \| Scroll` two-segment switch (40 dp, §2.5; locked while running); the primary **Start tapping / Stop tapping** (or **Start scrolling / Stop scrolling**) button (52 dp, full width) |
+| 2 | **Control** *(renamed 1.7.1; was Status)* | State dot + one of `Tapping` / `Scrolling` / `Paused` / `Finished` / `Needs attention` / `Idle`; right side `Every 3s`; **no detail paragraph** — the word and the button already say everything, and a failure sentence appears only on error; the `Tap \| Scroll` two-segment switch (34 dp, §2.5; locked while running); the primary **Start tapping / Stop tapping** (or **Start scrolling / Stop scrolling**) button (46 dp, full width) |
 | 3 | Permission CTA (only while something required is missing) | `AutoClick needs both of these:` then one orange button per missing requirement, in fixed order: `Enable Accessibility`, `Enable Display over other apps` |
-| 4 | **Before you start** *(while incomplete)* | The four permission switches, expanded, directly under Status |
+| 4 | **Before you start** *(while incomplete)* | The four permission switches, expanded, directly under Control |
 | 5 | **Floating hand** *(1.6.2)* | Always visible; `Show floating hand` switch. On: `The hand floats over other apps.` Off: `Hidden. Turn on to bring it back.` Disabled when required permissions are missing: `Needs Accessibility and "Display over other apps" first.`, `Needs "Display over other apps" first.`, or `Needs Accessibility first.` |
-| 6 | **Where to tap** | 132 dp nine-grid + `Row 2, column 2 (center)` + `Its centre is pressed.`, then `Pick a cell` / `Pick exact spot`; in exact mode a pin instead of a highlight and `Exact spot` + `65% · 34% from the top-left of the screen`. Dimmed to 50 % while Scroll is the action; still tappable while idle (switches to Tap), inert while running |
-| 7 | **Where to scroll** *(1.7.0)* | Subtitle `Direction the page moves.`; d-pad of four 48 dp icon-only buttons (`↑` top-centre; `← ↓ →` second row), selected = filled `primary`, default `Down`; dimmed to 50 % while Tap is the action; still tappable while idle (switches to Scroll), inert while running |
-| 8 | **Interval** | Preset chips, seconds field + `Apply`, `1–3600 s`, a divider, then **Stop after** chips `Never / 1 / 3 / 5 / 10 / 100`, a `Taps` / `Scrolls` field + `Apply` (`0–100000 taps · 0 = never`), and one explanatory line in the action's noun |
+| 6 | **Where to tap** *(Tap only)* | Shown only while Tap is the action. 120 dp nine-grid + `Row 2, column 2 (center)` + `Its centre is pressed.`, then 36 dp `Pick a cell` / `Pick exact spot`; in exact mode a pin instead of a highlight and `Exact spot` + `65% · 34% from the top-left of the screen`. Hidden while Scroll is the action (1.7.1; was dimmed to 50 %) |
+| 7 | **Where to scroll** *(1.7.0; Scroll only, 1.7.1)* | Shown only while Scroll is the action (was dimmed to 50 % while Tap). Subtitle `Direction the page moves. Every swipe runs through the centre of the screen.`; one slim row of four 36 dp icon-only buttons (`← ↑ ↓ →`), selected = filled `primary`, default `Down` |
+| 8 | **Interval** | 30 dp preset chips, 36 dp seconds field + `Apply` on the `Seconds` row, `1–3600 s`, a divider, then **Stop after** 30 dp chips `Never / 1 / 3 / 5 / 10 / 100`, a `Taps` / `Scrolls` field + `Apply` (`0–100000 taps · 0 = never`), and one explanatory line in the action's noun |
 | 9 | **Advanced** | Folded by default; `Vibrate` + `Flash marker` |
 | 10 | **Before you start** *(when complete)* | The same card, now collapsed to `All set`, at the bottom of the page |
 | 11 | Footer | `Taps and scrolls are sent through the accessibility service. Nothing is read from the screen and nothing leaves the phone.` |
@@ -360,14 +363,14 @@ The permission block is **one** composable rendered in **one of two places**:
 
 | State | Placement | Presentation |
 |---|---|---|
-| Any of the four off | Directly under Status | Expanded, badge `n of 4` |
+| Any of the four off | Directly under Control | Expanded, badge `n of 4` |
 | All four on | Last section, above the footer | Collapsed, badge `All set` |
 
 It re-folds/unfolds automatically the moment the count changes (`remember(allPermissions)`), so the
 page always opens with the thing worth acting on at the top, and never nags once there is nothing to
 do.
 
-### 6.2 Status dot semantics
+### 6.2 State dot semantics
 
 | State | Dot | Headline |
 |---|---|---|
@@ -574,7 +577,7 @@ All user-facing strings, in one place, so new copy does not drift in tone.
 **App**
 
 - `AutoClick` · `Auto tap & scroll`
-- `Status` · `Tapping` · `Scrolling` · `Paused` · `Finished` · `Needs attention` · `Idle` · `Every 3s`
+- `Control` · `Tapping` · `Scrolling` · `Paused` · `Finished` · `Needs attention` · `Idle` · `Every 3s`
 - `Tap` · `Scroll` (the two-segment action switch)
 - `Start tapping` · `Stop tapping` · `Start scrolling` · `Stop scrolling`
 - `AutoClick needs both of these:` · `Enable Accessibility` · `Enable Display over other apps`
@@ -583,7 +586,7 @@ All user-facing strings, in one place, so new copy does not drift in tone.
 - `Shows the floating hand.` · `Sends the taps and scrolls.` · `Status line with a Stop button.` · `Keeps the service alive.`
 - `Greyed out? App info › Allow restricted settings.`
 - `Where to tap` · `A cell centre, or any spot you point at.` · `Pick a cell` · `Pick exact spot` · `Exact spot` · `65% · 34% from the top-left of the screen` · `Row 2, column 2 (center)` · `Its centre is pressed.`
-- `Where to scroll` · `Direction the page moves.` · content descriptions `Scroll left` / `Scroll right` / `Scroll up` / `Scroll down`
+- `Where to scroll` · `Direction the page moves. Every swipe runs through the centre of the screen.` · content descriptions `Scroll left` / `Scroll right` / `Scroll up` / `Scroll down`
 - `Interval` · `Seconds to wait between two taps or scrolls.` · `Seconds` · `Apply` · `1–3600 s` · `1s 2s 5s 10s 30s 60s`
 - `Stop after` · `Never` · `1` · `3` · `5` · `10` · `100` · `Taps` / `Scrolls` · `Apply` · `0–100000 taps · 0 = never` · `0–100000 scrolls · 0 = never` · `Runs until you stop it.` · `Stops by itself after 1 tap.` · `Stops by itself after 100 taps.` · `Stops by itself after 3 scrolls.`
 - `Advanced` · `Feedback while it runs. Both on by default.` · `All on` / `Some off`
@@ -637,8 +640,8 @@ All user-facing strings, in one place, so new copy does not drift in tone.
 | Idle | Start (gates pass) | Running | Hand → accent + `ON`, panel folds after 160 ms, counters start |
 | Idle | Start (gate missing) | Error | Hand stays `OFF`, message names the missing permission, orange button visible |
 | Idle | Start (hand in the way) | Error | Message + tip, hand unchanged, no gesture sent |
-| Idle | Tap / Scroll switch, or touching a config card | Idle | The switch flips, the touched card fills, the other one dims, the Start button renames (`Start tapping` / `Start scrolling`) |
-| Running | Tap / Scroll switch or the other card touched | Running (unchanged) | Switch locked (dimmed, inert); the inactive card is inert; the active card still edits live |
+| Idle | Tap / Scroll switch | Idle | The switch flips, the config card swaps (`Where to tap` ↔ `Where to scroll`), the Start button renames (`Start tapping` / `Start scrolling`) |
+| Running | Tap / Scroll switch touched | Running (unchanged) | Switch locked (dimmed, inert); only the active card is shown and it still edits live |
 | Running | Stop (panel, app or notification) | Idle | Hand → `OFF`, crosshair removed, counters frozen for good |
 | Running | Screen off | Running/paused | Hand shows `PAUSED`, app shows `Paused`, notification says `Paused while the screen is off` |
 | Paused | Unlock (or screen on without lock screen) | Running | Resumes on the same interval; no burst of catch-up taps |
@@ -661,7 +664,7 @@ never disagree.
 | Unlock (or screen on with no lock screen) | Resume on the original interval, no catch-up burst |
 | Rotation while running | The same *logical* cell (or swipe direction) is re-solved from the new metrics on the next tick |
 | Split-screen / resized window | The grid follows the display, because the grid is a screen grid, not an app layout |
-| Switching action while running | Locked: the `Tap \| Scroll` switch is dimmed and the inactive card is inert until the run is stopped. Direction / cell / interval edits still apply on the next tick (1.7.0) |
+| Switching action while running | Locked: the `Tap \| Scroll` switch is dimmed until the run is stopped; the active card stays visible and live. Direction / cell / interval edits still apply on the next tick (1.7.0/1.7.1) |
 | Stop | Immediate and final: schedule cancelled, in-flight gesture result ignored by generation, crosshair dismissed |
 | Process frozen longer than one interval | The schedule re-bases; missed ticks are dropped and counted, never replayed |
 | Reinstall / update | Accessibility unbinds (system behaviour) and, on some ROMs, the overlay permission resets; the app reports `n of 4`, never a mystery |
@@ -677,7 +680,7 @@ never disagree.
 | Hand | `contentDescription` carries the run state (`tapping` / `scrolling`) + the tap affordance |
 | Panel buttons | Every icon button has a `contentDescription` (`Start tapping` / `Start scrolling`, `Settings`, `Close panel`) |
 | Pills / step buttons | `Open the app`, `Close settings`, `Decrease interval`, `Increase interval` |
-| Action switch | `Tap` / `Scroll` segments with their selected state exposed (app Status card and panel settings) |
+| Action switch | `Tap` / `Scroll` segments with their selected state exposed (app Control card and panel settings) |
 | Direction buttons | `Scroll left` / `Scroll right` / `Scroll up` / `Scroll down`, selected direction exposed (1.7.0) |
 | Cells | Every cell carries a `Target cell n` `contentDescription`; the compact grid renders a crosshair on the selected cell, while the full-screen picker displays corner numbers across all cells |
 | Contrast | Accent `#0F766E` on white and white on accent both clear 4.5:1; the floating hand/panel use the app theme (white surface + green accent in light mode, dark surface + teal in dark mode), so they match the app and stay legible; the dark hide popover uses light icons `#E8F3F0` on `#101D19` (>12:1) |
@@ -704,16 +707,21 @@ never disagree.
    single line would end before the thing it announced.
 8. **The nine-grid in the app is small.** It is an indicator. The full-screen picker is where aiming
    happens.
-9. **One action at a time, chosen in the Status card (1.7.0).** Tap or Scroll is a persisted
-   `action`, switched by a `Tap | Scroll` two-segment control directly above the Start button; the
-   button names the action and the status headline matches. The config cards mirror and set it —
-   the live card is full contrast, the other is dimmed to 50 % — so the page never shows two "live"
-   targets at once. Locked while running.
+9. **One action at a time, chosen in the Control card (1.7.0; hidden cards 1.7.1).** Tap or Scroll
+   is a persisted `action`, switched by a `Tap | Scroll` two-segment control directly above the
+   Start button; the button names the action and the headline matches. Only the current action's
+   config card is rendered — the other is **hidden**, not dimmed to 50 % (1.7.1) — so the page
+   never shows a dead control. Locked while running.
 10. **The scroll arrow is the page's direction, not the finger's.** `Down` = see content further
-    down = finger swipes up. The subtitle `Direction the page moves.` carries the definition; the
-    semantic lives in `ScrollGeometry` only.
+    down = finger swipes up. The subtitle `Direction the page moves. Every swipe runs through the
+    centre of the screen.` carries the definition; the semantic lives in `ScrollGeometry` only.
 11. **A scroll is a plain straight swipe through the centre.** 350 ms, central 50 % of the usable
     area (≥ 25 % clear of every edge), resolved at fire time like a cell or a point. No curve, no
-    per-app tuning, no screen reading.
+    per-app tuning, no screen reading. **Never guarded by the floating hand** (1.7.1): the hand's
+    position is irrelevant to a centre swipe, so it can neither refuse a scroll run nor skip a tick.
 12. **The budget counts actions.** One delivered tap or one delivered scroll is one unit; the
     persisted key stays `stop_after_taps` so existing installs need no migration.
+13. **Compact controls, slim direction row (1.7.1).** Form controls were oversized: the action
+    switch is 34 dp, preset chips 30 dp, numeric fields 36 dp with a 36 dp `Apply`, the Start button
+    46 dp and the pick buttons 36 dp; the four scroll directions sit in one 36 dp row (`← ↑ ↓ →`)
+    instead of a two-row d-pad.

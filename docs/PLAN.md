@@ -1617,3 +1617,43 @@ the code (owner instruction), so they are the spec the implementation is checked
 3. Main screen: Status switch, `Where to scroll` card, dim/sync rules, copy.
 4. Panel settings switch + direction; hand, notification, failure copy.
 5. Docs/README/release notes check against the build; device verification; 1.7.0.
+
+---
+
+## 17. v1.7.1 — Scroll polish (2026-12-19)
+
+Five fixes after living with 1.7.0. No new persisted keys, no schema change.
+
+### 17.1 What changed
+
+1. **A scroll is never blocked by the floating hand.** The 1.7.0 guard sampled five points along the
+   swipe segment and could refuse a scroll run or skip ticks. Removed: `OverlayGuard` is back to
+   `overlaps(point)`, and `ClickerCoordinator` checks the guard only for Tap (Start and ticks). The
+   hand's position cannot matter for a swipe through the screen centre.
+2. **Compact controls.** Action switch 34 dp (`labelMedium`, 10 dp radius); preset chips are a
+   custom `PresetChip` (30 dp, 12 sp, 8 dp radius, filled `primary` when selected); `Seconds` /
+   `Taps` / `Scrolls` entry is one inline row — label, 84 × 36 dp `BasicTextField` (10 dp radius),
+   36 dp `FilledTonalButton` `Apply` — replacing the 150 dp `OutlinedTextField` + text button;
+   Start button 46 dp; `Pick a cell` / `Pick exact spot` 36 dp; app nine-grid 120 dp; card padding
+   16 / 14 dp with 10 dp gaps.
+3. **Where to scroll is one slim row.** `DirectionPad` (two-row d-pad, 48 dp) is deleted. `DirectionRow`
+   is the only direction control: four equal 36 dp buttons in spatial order `← ↑ ↓ →`, 18 dp arrows,
+   shared by the app card and the panel.
+4. **The inactive config card is hidden, not dimmed.** The app renders only the card for the current
+   action: `Where to tap` in Tap mode, `Where to scroll` in Scroll mode. The 50 % alpha and the
+   `enabled` plumbing in `NineGrid` are gone; switching is the action switch's job.
+5. **The top card is titled `Control`.** It holds the state headline, the action switch, the Start
+   button and any failure sentence — more than "status". Panel settings compacted to match (34 dp
+   switch, 132 dp centred target grid, 34 dp steppers around a 40 dp read-out).
+
+### 17.2 Verification
+
+- Unit tests: 91 tests, 0 failures (5 obsolete `OverlayGuardTest` cases and the 2 scroll-guard cases
+  removed; one new case `a scroll ignores the floating hand, wherever it sits` keeps the rule pinned).
+- `lintDebug` 0 errors; on device (vivo V2353A, Android 14): Tap mode shows only *Where to tap*,
+  Scroll mode only *Where to scroll*; single-row arrows; compact Interval / Stop after; a 1 s DOWN
+  scroll run with the hand on screen scrolled the Settings list for 3 s without being blocked.
+- Docs: `DESIGN.md` (version, §2.4, §2.5, §3, §4.3, §5.2, §6, §6.1–6.2, §10–§14), `TECH.md`
+  (version, §3.3, §9, §10, ADR-025/026, new ADR-028/029, §13), `CI.md`, `README.md` alt text,
+  `docs/releases/1.7.1.md`. Screenshots untouched by request.
+- Version **1.7.1** (`versionCode 16`).

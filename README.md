@@ -27,7 +27,7 @@ AutoClick is a quiet, focused auto-tapper built for everyday repetitive taps and
   <table>
     <tr>
       <td align="center">
-        <img src="docs/screenshots/01-app.png" width="260" alt="Status, floating hand switch, and target grid"><br>
+        <img src="docs/screenshots/01-app.png" width="260" alt="Control, floating hand switch, and target grid"><br>
         <sub><b>Target & status</b><br>Pick a grid cell or an exact spot</sub>
       </td>
       <td align="center">

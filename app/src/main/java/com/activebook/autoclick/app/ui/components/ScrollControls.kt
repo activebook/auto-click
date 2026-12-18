@@ -3,9 +3,7 @@ package com.activebook.autoclick.app.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,14 +25,14 @@ import androidx.compose.ui.unit.dp
 import com.activebook.autoclick.app.domain.model.ClickerAction
 import com.activebook.autoclick.app.domain.model.ScrollDirection
 
-/** The two-segment action switch: Tap | Scroll. Shared by the Status card and the panel. */
+/** The two-segment action switch: Tap | Scroll. Shared by the Control card and the panel. */
 @Composable
 fun ActionSwitch(
     selected: ClickerAction,
     onSelect: (ClickerAction) -> Unit,
     enabled: Boolean,
     modifier: Modifier = Modifier,
-    height: Dp = 40.dp,
+    height: Dp = 34.dp,
 ) {
     Row(
         modifier = modifier
@@ -69,7 +67,7 @@ private fun ActionSegment(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(10.dp)
     Box(
         modifier = modifier
             .fillMaxHeight()
@@ -83,7 +81,7 @@ private fun ActionSegment(
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.labelMedium,
             color = if (active) {
                 MaterialTheme.colorScheme.onPrimary
             } else {
@@ -94,89 +92,29 @@ private fun ActionSegment(
 }
 
 /**
- * The app's direction d-pad: `↑` top-centre, `← ↓ →` on the second row. Each button is 48 dp tall
- * and of equal width; icon only, with a content description naming the direction.
+ * The direction picker: one slim row of four equal-width icon-only buttons, ordered spatially
+ * `← ↑ ↓ →`. Selected = filled `primary` with an `onPrimary` arrow; unselected = `surfaceVariant`
+ * with an `onSurfaceVariant` arrow. Shared by the app's Where to scroll card and the panel.
  */
-@Composable
-fun DirectionPad(
-    selected: ScrollDirection,
-    onSelect: (ScrollDirection) -> Unit,
-    enabled: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .alpha(if (enabled) 1f else 0.5f),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Spacer(modifier = Modifier.weight(1f))
-            DirectionButton(
-                direction = ScrollDirection.UP,
-                selected = selected == ScrollDirection.UP,
-                enabled = enabled,
-                onClick = { onSelect(ScrollDirection.UP) },
-                modifier = Modifier.weight(1f).height(48.dp),
-            )
-            Spacer(modifier = Modifier.weight(1f))
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            DirectionButton(
-                direction = ScrollDirection.LEFT,
-                selected = selected == ScrollDirection.LEFT,
-                enabled = enabled,
-                onClick = { onSelect(ScrollDirection.LEFT) },
-                modifier = Modifier.weight(1f).height(48.dp),
-            )
-            DirectionButton(
-                direction = ScrollDirection.DOWN,
-                selected = selected == ScrollDirection.DOWN,
-                enabled = enabled,
-                onClick = { onSelect(ScrollDirection.DOWN) },
-                modifier = Modifier.weight(1f).height(48.dp),
-            )
-            DirectionButton(
-                direction = ScrollDirection.RIGHT,
-                selected = selected == ScrollDirection.RIGHT,
-                enabled = enabled,
-                onClick = { onSelect(ScrollDirection.RIGHT) },
-                modifier = Modifier.weight(1f).height(48.dp),
-            )
-        }
-    }
-}
-
-/** The panel's direction picker: the same four arrows, 40 dp tall, in one compact row. */
 @Composable
 fun DirectionRow(
     selected: ScrollDirection,
     onSelect: (ScrollDirection) -> Unit,
-    enabled: Boolean,
     modifier: Modifier = Modifier,
+    height: Dp = 36.dp,
 ) {
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .alpha(if (enabled) 1f else 0.5f),
+        modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        // Spatially ordered so the row reads like the d-pad: ← ↑ ↓ →.
         ROW_ORDER.forEach { direction ->
             DirectionButton(
                 direction = direction,
                 selected = selected == direction,
-                enabled = enabled,
                 onClick = { onSelect(direction) },
                 modifier = Modifier
                     .weight(1f)
-                    .height(40.dp),
+                    .height(height),
             )
         }
     }
@@ -186,11 +124,10 @@ fun DirectionRow(
 private fun DirectionButton(
     direction: ScrollDirection,
     selected: Boolean,
-    enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(10.dp)
     val container = if (selected) {
         MaterialTheme.colorScheme.primary
     } else {
@@ -205,11 +142,11 @@ private fun DirectionButton(
         modifier = modifier
             .clip(shape)
             .background(container)
-            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
             .semantics { contentDescription = directionDescription(direction) },
         contentAlignment = Alignment.Center,
     ) {
-        ArrowGlyph(color = content, direction = direction, modifier = Modifier.size(22.dp))
+        ArrowGlyph(color = content, direction = direction, modifier = Modifier.size(18.dp))
     }
 }
 

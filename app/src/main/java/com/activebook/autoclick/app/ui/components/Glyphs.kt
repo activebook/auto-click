@@ -147,7 +147,7 @@ fun CloseGlyph(color: Color, modifier: Modifier = Modifier) {
 
 /**
  * A simple right-pointing arrow, rotated to [direction]. Drawn pointing right and rotated in 90°
- * steps so every direction shares the same stroke weight and proportions.
+ * steps so every direction shares the same stroke weight and proportions. Sized by [modifier].
  */
 @Composable
 fun ArrowGlyph(
@@ -161,7 +161,7 @@ fun ArrowGlyph(
         ScrollDirection.LEFT -> 180f
         ScrollDirection.UP -> 270f
     }
-    Canvas(modifier = modifier.size(20.dp)) {
+    Canvas(modifier = modifier) {
         val stroke = size.minDimension * 0.12f
         val midY = size.height * 0.5f
         val tipX = size.width * 0.84f

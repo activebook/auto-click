@@ -108,15 +108,11 @@ class ClickerCoordinator(
                 return
             }
 
-            val overlay = guard
-            if (config.isScrolling) {
-                val swipe = ScrollGeometry.swipeFor(config.scrollDirection, area)
-                if (overlay != null && overlay.overlapsSwipe(swipe.from, swipe.to)) {
-                    failLocked(FailureReason.TARGET_COVERED_BY_BUBBLE)
-                    return
-                }
-            } else {
+            // Only a tap can be swallowed by our own bubble. A scroll is a swipe through the
+            // centre of the screen, so where the floating hand sits does not matter.
+            if (!config.isScrolling) {
                 val target = config.target.resolveIn(area)
+                val overlay = guard
                 if (overlay != null && overlay.overlaps(target)) {
                     failLocked(FailureReason.TARGET_COVERED_BY_BUBBLE)
                     return
@@ -309,18 +305,12 @@ class ClickerCoordinator(
                 return
             }
 
-            val overlay = guard
+            // The bubble guard applies to taps only: a scroll ignores the floating hand.
             val gesture = if (sessionAction == ClickerAction.SCROLL) {
-                val swipe = ScrollGeometry.swipeFor(sessionDirection, area)
-                if (overlay != null && overlay.overlapsSwipe(swipe.from, swipe.to)) {
-                    skippedTicks.incrementAndGet()
-                    lastOutcome = TapOutcome.SKIPPED_BY_BUBBLE
-                    publishRunningLocked()
-                    return
-                }
-                GesturePlan.Slide(swipe)
+                GesturePlan.Slide(ScrollGeometry.swipeFor(sessionDirection, area))
             } else {
                 val point = sessionTarget.resolveIn(area)
+                val overlay = guard
                 if (overlay != null && overlay.overlaps(point)) {
                     skippedTicks.incrementAndGet()
                     lastOutcome = TapOutcome.SKIPPED_BY_BUBBLE

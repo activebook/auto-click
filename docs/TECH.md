@@ -1,6 +1,6 @@
 # AutoClick — Technical Reference
 
-**Version 1.7.0** · `com.activebook.autoclick.app` · `minSdk 26` / `targetSdk 36` / `compileSdk 36`
+**Version 1.7.1** · `com.activebook.autoclick.app` · `minSdk 26` / `targetSdk 36` / `compileSdk 36`
 
 Everything an engineer needs to build, change, or debug this app: stack, architecture, the timing
 engine, the overlay windows, permission plumbing, persistence, build and verification.
@@ -165,9 +165,10 @@ edge gesture) and `SWIPE_DURATION_MS = 350`. The swipe is **not** persisted — 
 
 `OverlayGuard`: the controller keeps cached `getLocationOnScreen()` bounds for the hand and the
 panel, refreshed on a frame callback, so the ticker can ask "does my own window cover the target?"
-without touching a `View` off the main thread. For scroll mode the coordinator calls
-`overlapsSwipe(from, to)` — the default implementation samples five points along the segment and
-asks `overlaps(point)` at each; a hit skips the tick (or refuses Start) exactly like a covered tap.
+without touching a `View` off the main thread. It is a **tap-only** check (1.7.1): Start and ticks
+call `overlaps(point)` only for Tap; a scroll run is never refused nor skipped because of the hand
+— a swipe runs through the screen centre, so the hand's position is irrelevant (the 1.7.0
+`overlapsSwipe` sampling was removed).
 
 ---
 
@@ -442,13 +443,13 @@ the whole hand-off.
 ## 9. Build, versioning, artifacts
 
 ```bash
-./gradlew :app:testDebugUnitTest   # 97 tests
+./gradlew :app:testDebugUnitTest   # 91 tests
 ./gradlew :app:lintDebug           # 0 errors
 ./gradlew :app:assembleDebug       # debug APK  (+ refresh dist/AutoClick-<version>-debug.apk)
 ./gradlew :app:assembleRelease     # R8 release  (+ refresh dist/AutoClick-<version>.apk)
 ```
 
-- `versionCode = 15`, `versionName = "1.7.0"`. A name bump without a code bump is refused by the
+- `versionCode = 16`, `versionName = "1.7.1"`. A name bump without a code bump is refused by the
   project's own invariant.
 - Gradle's artifact keeps AGP's canonical name `app-<variant>.apk` because Studio's Run,
   `installDebug` and most CI scripts resolve exactly that path; renaming inside `build/` is only
@@ -470,7 +471,7 @@ the whole hand-off.
 
 | Gate | Result |
 |---|---|
-| `:app:testDebugUnitTest` | **97 tests, 0 failures** across `GridGeometryTest`, `ScrollGeometryTest`, `IntervalMathTest`, `ClickerConfigTest`, `ClickerCoordinatorTest`, `OverlayGuardTest`, `RelativePointTest`, `TapTargetTest`, `HandVisibilityPolicyTest`, `OverlayPermissionWatcherTest` |
+| `:app:testDebugUnitTest` | **91 tests, 0 failures** across `GridGeometryTest`, `ScrollGeometryTest`, `IntervalMathTest`, `ClickerConfigTest`, `ClickerCoordinatorTest`, `RelativePointTest`, `TapTargetTest`, `HandVisibilityPolicyTest`, `OverlayPermissionWatcherTest` |
 | `:app:lintDebug` | **0 errors, 0 code warnings**; 13 dependency-version notices |
 
 What the unit tests actually pin: cell centres sit at 1/6, 3/6, 5/6 of the usable area; insets
@@ -479,10 +480,10 @@ a single over-long stall produces exactly one rebase and no burst; config clampi
 out-of-range values; a late gesture callback after `stop()` cannot increment `tapCount`; a
 disconnected sink surfaces as `Error`, not a crash. For scroll: every direction maps to the
 opposite finger swipe through the centre of the live area with a quarter clear of each edge; a
-scroll tick dispatches one swipe (never a tap); the budget counts delivered scrolls only; a bubble
-on the swipe path refuses the run at start or skips the tick without spending the budget;
-`applyConfig` turns the direction mid-run but never the action; and the delivered event carries the
-swipe's start point.
+scroll tick dispatches one swipe (never a tap); the budget counts delivered scrolls only; a scroll
+ignores the floating hand (a guard that reports "covered" everywhere neither refuses Start nor skips
+a tick); `applyConfig` turns the direction mid-run but never the action; and the delivered event
+carries the swipe's start point.
 
 ### 10.2 On device (vivo V2353A, Android 14, 1080×2408 @ 480 dpi)
 
@@ -499,9 +500,10 @@ swipe's start point.
 | Panel stays beside the hand | 24 px gap / 0 px centre delta across mode swaps, drags, 10 cycles |
 | Live edits apply | cell 1→6, 1 s→3 s while running; all surfaces read `Every 3s` |
 | Persistence | cell, interval and hand position survive `install -r` and process death |
-| Scroll mode runs on device (1.7.0) | `Tap \| Scroll` → Scroll → `Start scrolling`: status `Scrolling`, Where to tap at 50 %, a 5 s DOWN run auto-scrolled the main screen by one page and the notification read `AutoClick — scrolling`; `Where to scroll` d-pad showed Down filled; stop retracted the panel and the hand returned to `OFF` |
+| Scroll mode runs on device (1.7.0) | `Tap \| Scroll` → Scroll → `Start scrolling`: headline `Scrolling`, a 5 s DOWN run auto-scrolled the main screen by one page and the notification read `AutoClick — scrolling`; stop retracted the panel and the hand returned to `OFF` |
 | Direction edits live (1.7.0) | panel settings showed `Tap \| Scroll` (locked while running) + a four-arrow `Direction` row; picking `←` mid-run switched the highlight and the next tick swiped left; `Done` → Stop ended the run cleanly (no crash in logcat) |
-| Tap mode unchanged (1.7.0) | Tap → `Start tapping`: status `Tapping`, Scroll card at 50 %, notification `AutoClick — tapping · 0 taps · every 5s` |
+| Tap mode unchanged (1.7.0) | Tap → `Start tapping`: headline `Tapping`, notification `AutoClick — tapping · 0 taps · every 5s` |
+| 1.7.1 polish on device | `Control` card (34 dp switch, 46 dp button), `Where to tap` hidden in Scroll mode and `Where to scroll` hidden in Tap mode; four 36 dp arrows in one row `← ↑ ↓ →`; `Interval` 30 dp chips + 36 dp field/`Apply`; a 1 s DOWN scroll run with the hand at the top-right edge kept scrolling the Settings list for 3 s (hand ON throughout, not blocked); panel settings showed the compact switch + one-row direction + 34 dp steppers |
 
 ### 10.3 Debugging on an OEM that hides logcat
 
@@ -549,9 +551,11 @@ adb shell dumpsys accessibility | grep -E "Bound services|capabilities"
 | 022 | Hide entry is a long-press popover (eye-off card + full-screen scrim), not a panel row; while open the guard skips all ticks | Accepted — one gesture instead of three taps; the scrim must not swallow dispatched taps |
 | 023 | Floating hand / panel / hide popover share one fixed dark-teal "pod" palette + a scoped `LocalColorScheme`; hand shrunk 56→44 dp | **Superseded by 024** — the fixed dark pod broke consistency with the app's white/green theme |
 | 024 | Hand + panel follow the app theme (white/green, theme-aware); only the hide popover stays dark; hand settled at 40 dp with a 28 dp glyph | Accepted — floating controls must read as part of the app, not a foreign dark plate; the dark eye is a deliberate "put it away" exception |
-| 025 | One persisted `action` (`TAP` / `SCROLL`), chosen by a `Tap` / `Scroll` switch in the Status card above the Start button; the button and headline name the action; the two config cards mirror it (touching one selects it) and dim the other to 50 %; locked while running | Accepted — one primary button kept, the choice sits next to the button it changes, and the hand's single play button needs a stored action anyway |
-| 026 | Scroll = one 350 ms straight-line swipe through the centre of the usable area, central 50 % (≥ 25 % clear of every edge); arrow = the page's direction (finger opposite), defined only in `ScrollGeometry` | Accepted — edge-free so it never trips system gestures; long enough to read as a scroll; re-resolved from live metrics at fire time |
+| 025 | One persisted `action` (`TAP` / `SCROLL`), chosen by a `Tap` / `Scroll` switch in the Control card above the Start button; the button and headline name the action; **only the active action's config card is rendered** — the other is hidden, not dimmed (1.7.1); locked while running | Accepted — one primary button kept, the choice sits next to the button it changes, and the hand's single play button needs a stored action anyway; hidden beats 50 % alpha (no dead control on screen) |
+| 026 | Scroll = one 350 ms straight-line swipe through the centre of the usable area, central 50 % (≥ 25 % clear of every edge); arrow = the page's direction (finger opposite), defined only in `ScrollGeometry`; **never guarded by the floating hand** (1.7.1) | Accepted — edge-free so it never trips system gestures; long enough to read as a scroll; re-resolved from live metrics at fire time; the hand's position cannot matter for a centre swipe |
 | 027 | The budget (`Stop after`) counts delivered **actions** — one tap or one scroll; persisted key stays `stop_after_taps` | Accepted — no migration, one counter for both actions, the hand/notification noun follows the mode |
+| 028 | Compact app controls (1.7.1): switch 34 dp, preset chips 30 dp, inline 36 dp numeric field + 36 dp `Apply`, Start 46 dp, pick buttons 36 dp, card padding 16/14 dp with 10 dp gaps; scroll directions as one 36 dp row `← ↑ ↓ →`; the top card is titled `Control` | Accepted — form controls had grown to Material defaults; the page now reads as a dense, calm instrument |
+| 029 | Panel settings compact to match (1.7.1): action switch 34 dp, target grid 132 dp centred, `Every` stepper 34 dp around a 40 dp read-out | Accepted — the panel is a glanceable control surface, not a second full screen |
 
 ---
 
@@ -574,9 +578,9 @@ adb shell dumpsys accessibility | grep -E "Bound services|capabilities"
 ```
 auto-click/
 ├─ app/src/main/java/com/activebook/autoclick/app/   domain / core / data / platform / service / ui
-├─ app/src/test/java/...                             10 test classes, 97 JVM tests
+├─ app/src/test/java/...                             9 test classes, 91 JVM tests
 ├─ app/src/main/res/                                 strings (English), themes, icons, XML configs
-├─ dist/                                             AutoClick-1.7.0.apk (tracked release copy; -debug.apk is git-ignored)
+├─ dist/                                             AutoClick-1.7.1.apk (tracked release copy; -debug.apk is git-ignored)
 ├─ docs/DESIGN.md                                    product + interaction design
 ├─ docs/TECH.md                                      this file
 ├─ docs/PLAN.md                                      requirements, ADRs, round-by-round history

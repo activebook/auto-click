@@ -57,7 +57,6 @@ fun NineGrid(
     showLabelWhenSelected: Boolean = false,
     pointMarker: RelativePoint? = null,
     labelAlignment: Alignment = Alignment.Center,
-    enabled: Boolean = true,
 ) {
     val pinColor = MaterialTheme.colorScheme.primary
     Box(modifier = modifier) {
@@ -68,7 +67,6 @@ fun NineGrid(
             showLabelWhenSelected = showLabelWhenSelected,
             showSelection = pointMarker == null,
             labelAlignment = labelAlignment,
-            enabled = enabled,
         )
         if (pointMarker != null) {
             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -92,7 +90,6 @@ private fun NineCells(
     showLabelWhenSelected: Boolean,
     showSelection: Boolean,
     labelAlignment: Alignment,
-    enabled: Boolean,
 ) {
     Column(
         modifier = Modifier.fillMaxSize(),
@@ -128,7 +125,7 @@ private fun NineCells(
                                 },
                                 shape = shape,
                             )
-                            .clickable(enabled = enabled) { onSelect(index) }
+                            .clickable { onSelect(index) }
                             .semantics {
                                 contentDescription = "Target cell ${index + 1}"
                             },

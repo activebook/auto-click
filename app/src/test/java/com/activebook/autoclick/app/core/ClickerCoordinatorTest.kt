@@ -608,39 +608,24 @@ class ClickerCoordinatorTest {
     }
 
     @Test
-    fun `a scroll skipped because the hand is in the way does not spend the budget`() {
-        val harness = Harness(scrollConfig(stopAfterTaps = 1))
-        harness.coordinator.start()
-        val ticker = harness.tickers.single()
-
-        harness.overlap = true
-        ticker.fire()
-        val running = harness.state as ClickerState.Running
-        assertEquals(0L, running.tapCount)
-        assertEquals(1L, running.skippedTicks)
-        assertEquals(TapOutcome.SKIPPED_BY_BUBBLE, running.lastOutcome)
-        assertTrue(harness.sink.swipes.isEmpty())
-
-        harness.overlap = false
-        ticker.fire()
-        harness.sink.deliverLatest()
-
-        val state = harness.state
-        assertTrue(state is ClickerState.Finished)
-        assertEquals(1L, (state as ClickerState.Finished).tapCount)
-        assertEquals(1, harness.sink.swipes.size)
-    }
-
-    @Test
-    fun `a bubble over the swipe path refuses a scroll run at start`() {
+    fun `a scroll ignores the floating hand, wherever it sits`() {
+        // Even a guard that reports "covered" for every point must not refuse or skip a scroll:
+        // a swipe goes through the centre of the screen, not at the hand.
         val harness = Harness(scrollConfig()).apply { overlap = true }
         harness.coordinator.start()
 
-        val state = harness.state
-        assertTrue(state is ClickerState.Error)
-        assertEquals(FailureReason.TARGET_COVERED_BY_BUBBLE, (state as ClickerState.Error).reason)
-        assertTrue(harness.tickers.isEmpty())
-        assertTrue(harness.sink.swipes.isEmpty())
+        val running = harness.state
+        assertTrue(running is ClickerState.Running)
+        val ticker = harness.tickers.single()
+        ticker.fire()
+        harness.sink.deliverLatest()
+
+        val after = harness.state as ClickerState.Running
+        assertEquals(0L, after.skippedTicks)
+        assertEquals(1L, after.tapCount)
+        assertEquals(TapOutcome.DELIVERED, after.lastOutcome)
+        assertEquals(1, harness.sink.swipes.size)
+        assertTrue(harness.sink.taps.isEmpty())
     }
 
     @Test
