@@ -1,6 +1,6 @@
 # AutoClick — Technical Reference
 
-**Version 1.7.1** · `com.activebook.autoclick.app` · `minSdk 26` / `targetSdk 36` / `compileSdk 36`
+**Version 1.7.2** · `com.activebook.autoclick.app` · `minSdk 26` / `targetSdk 36` / `compileSdk 36`
 
 Everything an engineer needs to build, change, or debug this app: stack, architecture, the timing
 engine, the overlay windows, permission plumbing, persistence, build and verification.
@@ -449,7 +449,7 @@ the whole hand-off.
 ./gradlew :app:assembleRelease     # R8 release  (+ refresh dist/AutoClick-<version>.apk)
 ```
 
-- `versionCode = 16`, `versionName = "1.7.1"`. A name bump without a code bump is refused by the
+- `versionCode = 17`, `versionName = "1.7.2"`. A name bump without a code bump is refused by the
   project's own invariant.
 - Gradle's artifact keeps AGP's canonical name `app-<variant>.apk` because Studio's Run,
   `installDebug` and most CI scripts resolve exactly that path; renaming inside `build/` is only
@@ -503,7 +503,8 @@ carries the swipe's start point.
 | Scroll mode runs on device (1.7.0) | `Tap \| Scroll` → Scroll → `Start scrolling`: headline `Scrolling`, a 5 s DOWN run auto-scrolled the main screen by one page and the notification read `AutoClick — scrolling`; stop retracted the panel and the hand returned to `OFF` |
 | Direction edits live (1.7.0) | panel settings showed `Tap \| Scroll` (locked while running) + a four-arrow `Direction` row; picking `←` mid-run switched the highlight and the next tick swiped left; `Done` → Stop ended the run cleanly (no crash in logcat) |
 | Tap mode unchanged (1.7.0) | Tap → `Start tapping`: headline `Tapping`, notification `AutoClick — tapping · 0 taps · every 5s` |
-| 1.7.1 polish on device | `Control` card (34 dp switch, 46 dp button), `Where to tap` hidden in Scroll mode and `Where to scroll` hidden in Tap mode; four 36 dp arrows in one row `← ↑ ↓ →`; `Interval` 30 dp chips + 36 dp field/`Apply`; a 1 s DOWN scroll run with the hand at the top-right edge kept scrolling the Settings list for 3 s (hand ON throughout, not blocked); panel settings showed the compact switch + one-row direction + 34 dp steppers |
+| 1.7.1 polish on device | `Control` card (34 dp switch, 46 dp button), `Where to tap` hidden in Scroll mode and `Where to scroll` hidden in Tap mode; four arrows in one row `← ↑ ↓ →`; `Interval` 30 dp chips + 36 dp field; a 1 s DOWN scroll run with the hand at the top-right edge kept scrolling the Settings list for 3 s (hand ON throughout, not blocked); panel settings showed the compact switch + one-row direction + 34 dp steppers |
+| 1.7.2 refinement on device | `Interval` chips `1s 5s 10s 15s 30s 60s`; no `Apply` buttons — typing `715` in `Seconds` and pressing the IME Done key applied `Every 715s` (preset chip deselected) and cleared focus; `Where to scroll` arrows are 32 dp in the same one row; scrolling, guarding and the rest of the 1.7.1 layout unchanged |
 
 ### 10.3 Debugging on an OEM that hides logcat
 
@@ -554,7 +555,7 @@ adb shell dumpsys accessibility | grep -E "Bound services|capabilities"
 | 025 | One persisted `action` (`TAP` / `SCROLL`), chosen by a `Tap` / `Scroll` switch in the Control card above the Start button; the button and headline name the action; **only the active action's config card is rendered** — the other is hidden, not dimmed (1.7.1); locked while running | Accepted — one primary button kept, the choice sits next to the button it changes, and the hand's single play button needs a stored action anyway; hidden beats 50 % alpha (no dead control on screen) |
 | 026 | Scroll = one 350 ms straight-line swipe through the centre of the usable area, central 50 % (≥ 25 % clear of every edge); arrow = the page's direction (finger opposite), defined only in `ScrollGeometry`; **never guarded by the floating hand** (1.7.1) | Accepted — edge-free so it never trips system gestures; long enough to read as a scroll; re-resolved from live metrics at fire time; the hand's position cannot matter for a centre swipe |
 | 027 | The budget (`Stop after`) counts delivered **actions** — one tap or one scroll; persisted key stays `stop_after_taps` | Accepted — no migration, one counter for both actions, the hand/notification noun follows the mode |
-| 028 | Compact app controls (1.7.1): switch 34 dp, preset chips 30 dp, inline 36 dp numeric field + 36 dp `Apply`, Start 46 dp, pick buttons 36 dp, card padding 16/14 dp with 10 dp gaps; scroll directions as one 36 dp row `← ↑ ↓ →`; the top card is titled `Control` | Accepted — form controls had grown to Material defaults; the page now reads as a dense, calm instrument |
+| 028 | Compact app controls (1.7.1, tightened 1.7.2): switch 34 dp, preset chips 30 dp, inline 36 dp numeric field committed by the keyboard Done key — **no `Apply` button** (1.7.2), Start 46 dp, pick buttons 36 dp, card padding 16/14 dp with 10 dp gaps; scroll directions as one slim row `← ↑ ↓ →` (32 dp, 1.7.2); interval presets `1 5 10 15 30 60` s (1.7.2); the top card is titled `Control` | Accepted — form controls had grown to Material defaults; the page now reads as a dense, calm instrument; Done-on-IME removes a redundant button |
 | 029 | Panel settings compact to match (1.7.1): action switch 34 dp, target grid 132 dp centred, `Every` stepper 34 dp around a 40 dp read-out | Accepted — the panel is a glanceable control surface, not a second full screen |
 
 ---
@@ -580,7 +581,7 @@ auto-click/
 ├─ app/src/main/java/com/activebook/autoclick/app/   domain / core / data / platform / service / ui
 ├─ app/src/test/java/...                             9 test classes, 91 JVM tests
 ├─ app/src/main/res/                                 strings (English), themes, icons, XML configs
-├─ dist/                                             AutoClick-1.7.1.apk (tracked release copy; -debug.apk is git-ignored)
+├─ dist/                                             AutoClick-1.7.2.apk (tracked release copy; -debug.apk is git-ignored)
 ├─ docs/DESIGN.md                                    product + interaction design
 ├─ docs/TECH.md                                      this file
 ├─ docs/PLAN.md                                      requirements, ADRs, round-by-round history

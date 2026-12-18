@@ -25,8 +25,8 @@ android {
         applicationId = "com.activebook.autoclick.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 16
-        versionName = "1.7.1"
+        versionCode = 17
+        versionName = "1.7.2"
     }
 
     signingConfigs {

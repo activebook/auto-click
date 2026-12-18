@@ -52,7 +52,7 @@ flowchart LR
     PR["PR / push"] --> CHECK["check<br/>unit tests · lint · version sanity"]
     CHECK --> BUILD["assemble<br/>debug APK + invariant checks"]
     BUILD --> ART["artifact: AutoClick-&lt;version&gt;-debug.apk<br/>14-day retention"]
-    TAG["tag v1.7.1"] --> CHECK2["check (same gates)"]
+    TAG["tag v1.7.2"] --> CHECK2["check (same gates)"]
     CHECK2 --> REL["release<br/>R8 build · sign · verify artifact"]
     REL --> PUB["GitHub Release<br/>APK + checksums + notes"]
     PUB --> DONE["download URL"]
@@ -241,7 +241,7 @@ Three failures were found and fixed on the way, each a real design lesson rather
 │  └─ release.yml   # tag guards, key restore, R8 build, verify, publish
 └─ dependabot.yml   # gradle + github-actions, weekly (P3, not yet added)
 docs/releases/
-└─ <version>.md     # release notes, reviewed like code (1.2.0.md–1.7.1.md)
+└─ <version>.md     # release notes, reviewed like code (1.2.0.md–1.7.2.md)
 scripts/
 ├─ verify-apk.sh    # the artifact gate (also usable by hand)
 └─ check-workflows.py

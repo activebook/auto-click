@@ -1,6 +1,6 @@
 # AutoClick — Design & UX
 
-**Version 1.7.1** · `com.activebook.autoclick.app` · Android 8.0+ · English only
+**Version 1.7.2** · `com.activebook.autoclick.app` · Android 8.0+ · English only
 
 This document is the product and interaction design of AutoClick: what the app is, how each surface
 behaves, what every pixel and every word is for. It is written to be sufficient on its own — an
@@ -118,12 +118,12 @@ both survive rotation. The committed touch is mapped with the window's own locat
 ROM that insets the window instead of drawing behind its bars cannot shift the target by the height
 of the status bar.
 
-### 2.4 The scroll directions (1.7.0, slimmed 1.7.1)
+### 2.4 The scroll directions (1.7.0, slimmed 1.7.1, tightened 1.7.2)
 
 A scroll is not aimed at a point: it is a **swipe** across the screen. The user picks one of four
 directions — **left, right, up, down** — in the **Where to scroll** card: **one slim row** of four
-equal-width icon-only buttons ordered spatially **`← ↑ ↓ →`**, each 36 dp tall, 10 dp radius, 6 dp
-apart, only an arrow glyph (18 dp). Selected = filled `primary` with an `onPrimary` arrow;
+equal-width icon-only buttons ordered spatially **`← ↑ ↓ →`**, each 32 dp tall, 8 dp radius, 6 dp
+apart, only an arrow glyph (16 dp). Selected = filled `primary` with an `onPrimary` arrow;
 unselected = `surfaceVariant` with an `onSurfaceVariant` arrow. Content descriptions `Scroll left`
 / `Scroll right` / `Scroll up` / `Scroll down`. Default: **Down**.
 
@@ -175,8 +175,8 @@ rejected (the switch already is the tab bar).
 | Unit | Whole **seconds**. No milliseconds, no minutes, no unit selector |
 | Range | **1 s … 3600 s** (one hour) |
 | Default | **1 s** |
-| Presets | `1s 2s 5s 10s 30s 60s` chips, horizontally scrollable; compact `PresetChip`: 30 dp tall, `labelMedium`, 8 dp radius, 1 dp border (`outlineVariant`) on `surface`; active = filled `primary` / `onPrimary` (1.7.1) |
-| Free entry | One line: `Seconds` label + an 84 × 36 dp `BasicTextField` (10 dp radius, 1 dp border, numeric keyboard, digits only, max 4 characters) + a 36 dp `FilledTonalButton` `Apply`. Error border (`error`) while non-empty and out of range. `Apply` is enabled only when the value parses, is in range, and *differs from the current value* (1.7.1; was a 150 dp `OutlinedTextField`) |
+| Presets | `1s 5s 10s 15s 30s 60s` chips (1.7.2; was `1 2 5 10 30 60`), horizontally scrollable; compact `PresetChip`: 30 dp tall, `labelMedium`, 8 dp radius, 1 dp border (`outlineVariant`) on `surface`, padding leaves room for the 1 dp stroke; active = filled `primary` / `onPrimary` (1.7.1) |
+| Free entry | One line: `Seconds` label + an 84 × 36 dp `BasicTextField` (10 dp radius, 1 dp border, numeric keyboard, digits only, max 4 characters). Error border (`error`) while non-empty and out of range. **The keyboard's Done key commits** (1.7.2): if the value parses, is in range and differs from the current value it is applied, then focus clears. No `Apply` button — one fewer control to read (was an inline `Apply` button in 1.7.1 and a 150 dp `OutlinedTextField` in 1.7.0) |
 | Hint | `1–3600 s` under the field — the whole validation story in five characters |
 | Mid-session edits | In the panel's settings page, `−` / `+` step the interval by 1 s. A running session picks up the new value on its next tick; the tap loop keeps running while you edit |
 
@@ -295,7 +295,7 @@ they are tapping.
 | `Done` | Filled `primaryContainer` pill: returns to the controls page |
 | **Action** *(1.7.0)* | A compact `Tap ｜ Scroll` two-segment switch under the header (34 dp, `labelMedium`; selected = `primary` / `onPrimary`, unselected = `surfaceVariant` / `onSurfaceVariant`). It sets the same persisted action as the app's Control switch, and is **locked** (dimmed, inert) while running |
 | Target *(Tap)* | A nine-grid, **132 dp** square, centred. In exact mode it carries the same pin at the same fraction and no cell is highlighted; tapping any cell switches back to coarse aiming |
-| Direction *(Scroll)* | `Direction` label + the same single-row `DirectionRow` as the app's **Where to scroll** card (four 36 dp arrow buttons, `← ↑ ↓ →`); selected = filled `primary` with `onPrimary` arrow; tapping a direction applies on the next tick |
+| Direction *(Scroll)* | `Direction` label + the same single-row `DirectionRow` as the app's **Where to scroll** card (four 32 dp arrow buttons, `← ↑ ↓ →`); selected = filled `primary` with `onPrimary` arrow; tapping a direction applies on the next tick |
 | Interval | `Every` label, `−` / `+` 34 dp step buttons around a 40 dp read-out (`3s`), clamped at 1 s and 3600 s (disabled, not hidden) |
 | Summary | **none** — the grid shows the cell, the arrows show the direction, the stepper shows the seconds; an echo of the same facts was the third copy |
 
@@ -351,8 +351,8 @@ horizontal / 14 dp vertical inner padding, 10 dp between children, title `titleM
 | 4 | **Before you start** *(while incomplete)* | The four permission switches, expanded, directly under Control |
 | 5 | **Floating hand** *(1.6.2)* | Always visible; `Show floating hand` switch. On: `The hand floats over other apps.` Off: `Hidden. Turn on to bring it back.` Disabled when required permissions are missing: `Needs Accessibility and "Display over other apps" first.`, `Needs "Display over other apps" first.`, or `Needs Accessibility first.` |
 | 6 | **Where to tap** *(Tap only)* | Shown only while Tap is the action. 120 dp nine-grid + `Row 2, column 2 (center)` + `Its centre is pressed.`, then 36 dp `Pick a cell` / `Pick exact spot`; in exact mode a pin instead of a highlight and `Exact spot` + `65% · 34% from the top-left of the screen`. Hidden while Scroll is the action (1.7.1; was dimmed to 50 %) |
-| 7 | **Where to scroll** *(1.7.0; Scroll only, 1.7.1)* | Shown only while Scroll is the action (was dimmed to 50 % while Tap). Subtitle `Direction the page moves. Every swipe runs through the centre of the screen.`; one slim row of four 36 dp icon-only buttons (`← ↑ ↓ →`), selected = filled `primary`, default `Down` |
-| 8 | **Interval** | 30 dp preset chips, 36 dp seconds field + `Apply` on the `Seconds` row, `1–3600 s`, a divider, then **Stop after** 30 dp chips `Never / 1 / 3 / 5 / 10 / 100`, a `Taps` / `Scrolls` field + `Apply` (`0–100000 taps · 0 = never`), and one explanatory line in the action's noun |
+| 7 | **Where to scroll** *(1.7.0; Scroll only, 1.7.1)* | Shown only while Scroll is the action (was dimmed to 50 % while Tap). Subtitle `Direction the page moves. Every swipe runs through the centre of the screen.`; one slim row of four 32 dp icon-only buttons (`← ↑ ↓ →`), selected = filled `primary`, default `Down` |
+| 8 | **Interval** | 30 dp preset chips (`1s 5s 10s 15s 30s 60s`), a 36 dp seconds field on the `Seconds` row whose keyboard Done key commits, `1–3600 s`, a divider, then **Stop after** 30 dp chips `Never / 1 / 3 / 5 / 10 / 100`, a `Taps` / `Scrolls` field (Done commits; `0–100000 taps · 0 = never`), and one explanatory line in the action's noun |
 | 9 | **Advanced** | Folded by default; `Vibrate` + `Flash marker` |
 | 10 | **Before you start** *(when complete)* | The same card, now collapsed to `All set`, at the bottom of the page |
 | 11 | Footer | `Taps and scrolls are sent through the accessibility service. Nothing is read from the screen and nothing leaves the phone.` |
@@ -587,8 +587,8 @@ All user-facing strings, in one place, so new copy does not drift in tone.
 - `Greyed out? App info › Allow restricted settings.`
 - `Where to tap` · `A cell centre, or any spot you point at.` · `Pick a cell` · `Pick exact spot` · `Exact spot` · `65% · 34% from the top-left of the screen` · `Row 2, column 2 (center)` · `Its centre is pressed.`
 - `Where to scroll` · `Direction the page moves. Every swipe runs through the centre of the screen.` · content descriptions `Scroll left` / `Scroll right` / `Scroll up` / `Scroll down`
-- `Interval` · `Seconds to wait between two taps or scrolls.` · `Seconds` · `Apply` · `1–3600 s` · `1s 2s 5s 10s 30s 60s`
-- `Stop after` · `Never` · `1` · `3` · `5` · `10` · `100` · `Taps` / `Scrolls` · `Apply` · `0–100000 taps · 0 = never` · `0–100000 scrolls · 0 = never` · `Runs until you stop it.` · `Stops by itself after 1 tap.` · `Stops by itself after 100 taps.` · `Stops by itself after 3 scrolls.`
+- `Interval` · `Seconds to wait between two taps or scrolls.` · `Seconds` · `1–3600 s` · `1s 5s 10s 15s 30s 60s`
+- `Stop after` · `Never` · `1` · `3` · `5` · `10` · `100` · `Taps` / `Scrolls` · `0–100000 taps · 0 = never` · `0–100000 scrolls · 0 = never` · `Runs until you stop it.` · `Stops by itself after 1 tap.` · `Stops by itself after 100 taps.` · `Stops by itself after 3 scrolls.`
 - `Advanced` · `Feedback while it runs. Both on by default.` · `All on` / `Some off`
 - `Floating hand` · `Show floating hand` · `The hand floats over other apps.` · `Hidden. Turn on to bring it back.` · `Needs "Display over other apps" first.`
 - `Hide hand` (notification action) · long-press popover eye-off button (`Hide the floating hand and stop`)
@@ -721,7 +721,8 @@ never disagree.
     position is irrelevant to a centre swipe, so it can neither refuse a scroll run nor skip a tick.
 12. **The budget counts actions.** One delivered tap or one delivered scroll is one unit; the
     persisted key stays `stop_after_taps` so existing installs need no migration.
-13. **Compact controls, slim direction row (1.7.1).** Form controls were oversized: the action
-    switch is 34 dp, preset chips 30 dp, numeric fields 36 dp with a 36 dp `Apply`, the Start button
-    46 dp and the pick buttons 36 dp; the four scroll directions sit in one 36 dp row (`← ↑ ↓ →`)
-    instead of a two-row d-pad.
+13. **Compact controls, slim direction row (1.7.1, tightened 1.7.2).** Form controls were oversized:
+    the action switch is 34 dp, preset chips 30 dp, numeric fields 36 dp committed by the keyboard's
+    Done key (**no `Apply` button**, 1.7.2 — fewer controls, one gesture), the Start button 46 dp
+    and the pick buttons 36 dp; the four scroll directions sit in one 32 dp row (`← ↑ ↓ →`) instead
+    of a two-row d-pad. The interval presets are `1 5 10 15 30 60` seconds (1.7.2).

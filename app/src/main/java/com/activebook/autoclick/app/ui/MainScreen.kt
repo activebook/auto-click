@@ -33,7 +33,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -80,7 +79,7 @@ private val WarningAmber = Color(0xFFB45309)
 /** The neutral grey Android's own settings switches use for "off". */
 private val SystemTrack = Color(0xFFD9D9D9)
 
-private val INTERVAL_PRESETS = listOf(1, 2, 5, 10, 30, 60)
+private val INTERVAL_PRESETS = listOf(1, 5, 10, 15, 30, 60)
 
 /** Never, then a short ladder of common budgets. Anything else goes in the custom field. */
 private val TAP_BUDGET_PRESETS = listOf(0, 1, 3, 5, 10, 100)
@@ -699,8 +698,6 @@ private fun IntervalCard(
             value = text,
             onValueChange = { value -> text = value.filter(Char::isDigit).take(4) },
             isError = text.isNotEmpty() && !valid,
-            applyEnabled = valid && parsed != config.intervalSeconds,
-            onApply = { parsed?.let(onIntervalSeconds) },
             onDone = {
                 if (valid && parsed != config.intervalSeconds) {
                     parsed?.let(onIntervalSeconds)
@@ -744,8 +741,6 @@ private fun IntervalCard(
             value = budgetText,
             onValueChange = { value -> budgetText = value.filter(Char::isDigit).take(6) },
             isError = budgetText.isNotEmpty() && !budgetValid,
-            applyEnabled = budgetValid && budgetParsed != config.stopAfterTaps,
-            onApply = { budgetParsed?.let(onStopAfterTaps) },
             onDone = {
                 if (budgetValid && budgetParsed != config.stopAfterTaps) {
                     budgetParsed?.let(onStopAfterTaps)
@@ -809,15 +804,13 @@ private fun PresetChip(
     }
 }
 
-/** A label, a compact 36 dp numeric field and an Apply button on one line. */
+/** A label and a compact 36 dp numeric field on one line; the keyboard's Done key commits. */
 @Composable
 private fun CompactNumberRow(
     label: String,
     value: String,
     onValueChange: (String) -> Unit,
     isError: Boolean,
-    applyEnabled: Boolean,
-    onApply: () -> Unit,
     onDone: () -> Unit,
 ) {
     val shape = RoundedCornerShape(10.dp)
@@ -866,15 +859,6 @@ private fun CompactNumberRow(
                 }
             },
         )
-        Spacer(modifier = Modifier.width(6.dp))
-        FilledTonalButton(
-            onClick = onApply,
-            enabled = applyEnabled,
-            modifier = Modifier.height(36.dp),
-            contentPadding = PaddingValues(horizontal = 12.dp),
-        ) {
-            Text(text = "Apply", style = MaterialTheme.typography.labelMedium)
-        }
     }
 }
 

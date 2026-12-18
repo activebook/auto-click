@@ -1657,3 +1657,22 @@ Five fixes after living with 1.7.0. No new persisted keys, no schema change.
   (version, §3.3, §9, §10, ADR-025/026, new ADR-028/029, §13), `CI.md`, `README.md` alt text,
   `docs/releases/1.7.1.md`. Screenshots untouched by request.
 - Version **1.7.1** (`versionCode 16`).
+
+---
+
+## 18. v1.7.2 — Interval presets, Done-only commit, slimmer arrows (2026-12-19)
+
+Three small adjustments on top of 1.7.1. No persisted-key or schema change.
+
+1. **Interval presets** are now `1s 5s 10s 15s 30s 60s` (was `1 2 5 10 30 60`).
+2. **No `Apply` buttons** beside the `Seconds` and `Taps` / `Scrolls` fields. `CompactNumberRow` is
+   just a label + the 84 × 36 dp numeric `BasicTextField`; the keyboard's Done key commits a valid,
+   changed value and clears focus. Fewer buttons, one obvious gesture.
+3. **Direction buttons smaller**: `DirectionRow` default height 36 → **32 dp**, 8 dp radius, 16 dp
+   arrow glyph (same single row `← ↑ ↓ →`, app card and panel alike).
+
+Verification: 91 JVM tests / 0 failures, lint 0 errors; on device (vivo V2353A, Android 14) chips
+show `1s 5s 10s 15s 30s 60s`, typing a custom value and pressing IME Done applies it (`Every 715s`,
+preset deselected) with no Apply button anywhere, arrows are visibly slimmer at 32 dp. Docs updated
+(`DESIGN.md` §2.4, §3, §5.2, §6, §10, §14; `TECH.md` §9, §10.2, ADR-028, §13; `CI.md`;
+`docs/releases/1.7.2.md`; screenshots untouched). Version **1.7.2** (`versionCode 17`).

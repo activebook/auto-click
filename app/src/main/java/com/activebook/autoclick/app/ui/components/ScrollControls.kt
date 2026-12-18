@@ -101,7 +101,7 @@ fun DirectionRow(
     selected: ScrollDirection,
     onSelect: (ScrollDirection) -> Unit,
     modifier: Modifier = Modifier,
-    height: Dp = 36.dp,
+    height: Dp = 32.dp,
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -127,7 +127,7 @@ private fun DirectionButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(8.dp)
     val container = if (selected) {
         MaterialTheme.colorScheme.primary
     } else {
@@ -146,7 +146,7 @@ private fun DirectionButton(
             .semantics { contentDescription = directionDescription(direction) },
         contentAlignment = Alignment.Center,
     ) {
-        ArrowGlyph(color = content, direction = direction, modifier = Modifier.size(18.dp))
+        ArrowGlyph(color = content, direction = direction, modifier = Modifier.size(16.dp))
     }
 }
 
