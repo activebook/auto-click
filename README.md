@@ -2,7 +2,7 @@
   <img src="docs/assets/icon.png" width="96" height="96" alt="AutoClick icon" />
   <h1>AutoClick</h1>
   <p><strong>Taps or scrolls your screen, on a timer you set.</strong></p>
-  <p>Android 8 or newer · English · Works completely offline · No ads or accounts</p>
+  <p><sub>Android 8+ · 100% offline · Ad-free · No accounts</sub></p>
 </div>
 
 ---
@@ -27,12 +27,16 @@ AutoClick is a quiet, focused auto-tapper built for everyday repetitive taps and
   <table>
     <tr>
       <td align="center">
-        <img src="docs/screenshots/01-app.png" width="260" alt="Control, floating hand switch, and target grid"><br>
+        <img src="docs/screenshots/01-app.png" width="230" alt="Control card, floating hand switch, and target grid"><br>
         <sub><b>Target & status</b><br>Pick a grid cell or an exact spot</sub>
       </td>
       <td align="center">
-        <img src="docs/screenshots/02-floating.png" width="260" alt="Timing, tap limit, and floating control panel"><br>
-        <sub><b>Timing & floating controls</b><br>Set your pace and control from anywhere</sub>
+        <img src="docs/screenshots/02-floating.png" width="230" alt="Timing presets, action limit, and floating control panel"><br>
+        <sub><b>Timing & floating panel</b><br>Set your pace and control anywhere</sub>
+      </td>
+      <td align="center">
+        <img src="docs/screenshots/03-scroll.png" width="230" alt="Scroll mode direction controls and floating quick settings"><br>
+        <sub><b>Scroll & quick settings</b><br>4-way scroll with countdown ring</sub>
       </td>
     </tr>
   </table>
