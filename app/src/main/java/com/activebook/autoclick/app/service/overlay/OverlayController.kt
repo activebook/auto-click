@@ -71,7 +71,7 @@ class OverlayController(
     private val onStopTapping: () -> Unit,
     private val onOpenApp: () -> Unit,
     private val onHideHand: () -> Unit,
-    private val onUpdateConfig: (ClickerConfig) -> Unit,
+    private val onEditConfig: ((ClickerConfig) -> ClickerConfig) -> Unit,
     private val onSaveBubblePosition: (Int, Int) -> Unit,
 ) : OverlayGuard {
 
@@ -155,6 +155,7 @@ class OverlayController(
     private var userMovedBubble = false
 
     private val runningState = mutableStateOf(false)
+    private val activeActionState = mutableStateOf(ClickerAction.TAP)
     private val pausedState = mutableStateOf(false)
     private val finishedState = mutableStateOf(false)
     private val errorLineState = mutableStateOf<String?>(null)
@@ -214,7 +215,7 @@ class OverlayController(
         runCatching { windowManager.updateViewLayout(view, params) }
         if (panelExpanded) refreshPanelPlacement()
         if (coordinator.state.value is ClickerState.Running &&
-            configState.value.action == ClickerAction.TAP
+            activeActionState.value == ClickerAction.TAP
         ) {
             val usable = displayProvider.usableArea()
             if (!usable.isEmpty) ensureCrosshair(configState.value.target.resolveIn(usable))
@@ -256,21 +257,21 @@ class OverlayController(
                     running = runningState.value,
                     paused = pausedState.value,
                     finished = finishedState.value,
-                    scrolling = configState.value.isScrolling,
+                    scrolling = activeActionState.value == ClickerAction.SCROLL,
                     intervalMs = configState.value.intervalMs,
                     tapCount = tapCountState.longValue,
-                    onDragStart = { x, y ->
+                    onDragStart = { screenX, screenY ->
                         // A fresh touch on the hand dismisses an open hide menu (the scrim would
                         // catch it anyway once the finger lifts, but a drag should clear it now).
                         dismissHidePopover()
                         snapAnimator?.cancel()
                         snapAnimator = null
-                        dragDownScreenX = x
-                        dragDownScreenY = y
+                        dragDownScreenX = screenX
+                        dragDownScreenY = screenY
                         dragAnchorWindowX = bubbleParams?.x ?: 0
                         dragAnchorWindowY = bubbleParams?.y ?: 0
                     },
-                    onDrag = { x, y -> dragBubbleTo(x, y) },
+                    onDrag = { screenX, screenY -> dragBubbleTo(screenX, screenY) },
                     onDragEnd = { endDragBubble() },
                     onTap = { onBubbleTap() },
                     onLongPress = { showHidePopover() },
@@ -410,11 +411,7 @@ class OverlayController(
     }
 
     private fun updateConfig(transform: (ClickerConfig) -> ClickerConfig) {
-        val current = configState.value
-        val next = transform(current)
-        if (next == current) return
-        configState.value = next
-        onUpdateConfig(next)
+        onEditConfig(transform)
     }
 
     private fun onBubbleTap() {
@@ -432,6 +429,7 @@ class OverlayController(
                     mode = panelModeState.value,
                     config = configState.value,
                     running = runningState.value,
+                    activeAction = activeActionState.value,
                     errorText = errorLineState.value,
                     onStartStop = {
                         if (runningState.value) {
@@ -467,26 +465,31 @@ class OverlayController(
                         collapsePanel()
                         onOpenApp()
                     },
-                    // Any cell tap switches back to coarse aiming and to Tap, so the pin never
-                    // lingers after the user has clearly chosen a cell.
+                    // Any cell tap switches back to coarse aiming; switch back to Tap only when
+                    // idle so a live scroll session cannot drift out of sync with persisted config.
                     onSelectCell = { index ->
                         updateConfig {
+                            val running = coordinator.state.value is ClickerState.Running
                             it.copy(
                                 cellIndex = index,
                                 targetMode = TargetMode.CELL,
-                                action = ClickerAction.TAP,
+                                action = if (running) it.action else ClickerAction.TAP,
                             )
                         }
                     },
                     // The action is chosen while idle; a live run keeps the one it started with.
                     onActionSelected = { action ->
-                        if (!runningState.value) {
-                            updateConfig { it.copy(action = action) }
+                        updateConfig {
+                            if (coordinator.state.value is ClickerState.Running) it else it.copy(action = action)
                         }
                     },
                     onScrollDirection = { direction ->
                         updateConfig {
-                            it.copy(scrollDirection = direction, action = ClickerAction.SCROLL)
+                            val running = coordinator.state.value is ClickerState.Running
+                            it.copy(
+                                scrollDirection = direction,
+                                action = if (running) it.action else ClickerAction.SCROLL,
+                            )
                         }
                     },
                     onIntervalChange = { deltaSeconds ->
@@ -797,13 +800,19 @@ class OverlayController(
 
     private fun render(state: ClickerState, config: ClickerConfig) {
         if (!isShowing) return
+        val activeAction = when (state) {
+            is ClickerState.Running -> state.action
+            is ClickerState.Finished -> state.action
+            else -> config.action
+        }
         runningState.value = state is ClickerState.Running
+        activeActionState.value = activeAction
         pausedState.value = (state as? ClickerState.Running)?.paused == true
         finishedState.value = state is ClickerState.Finished
-        errorLineState.value = (state as? ClickerState.Error)?.let { failureMessage(it.reason) }
+        errorLineState.value = (state as? ClickerState.Error)?.let { failureMessage(context, it.reason) }
         configState.value = config
 
-        if (state is ClickerState.Running && config.action == ClickerAction.TAP) {
+        if (state is ClickerState.Running && activeAction == ClickerAction.TAP) {
             // The marker must show what the engine is aiming at *now*: an exact point is not a
             // cell centre, and showing the cell's centre would be a lie the user has no way to
             // disprove — it is their only evidence of where the tap went.

@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInteropFilter
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -53,6 +54,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.text.font.FontWeight
+import com.activebook.autoclick.app.R
 import com.activebook.autoclick.app.domain.model.ClickerAction
 import com.activebook.autoclick.app.domain.model.ClickerConfig
 import com.activebook.autoclick.app.domain.model.ScrollDirection
@@ -149,6 +151,16 @@ fun BubbleContent(
         )
     }
 
+    val bubbleDesc = stringResource(
+        when {
+            paused -> R.string.overlay_cd_paused
+            running && scrolling -> R.string.overlay_cd_scrolling
+            running -> R.string.overlay_cd_tapping
+            finished -> R.string.overlay_cd_finished
+            else -> R.string.overlay_cd_idle
+        },
+    )
+
     Box(
         modifier = Modifier
             .size(40.dp)
@@ -217,13 +229,7 @@ fun BubbleContent(
                 }
             }
             .semantics {
-                contentDescription = when {
-                    paused -> "AutoClick is paused. Tap to open controls."
-                    running && scrolling -> "AutoClick is scrolling. Tap to open controls."
-                    running -> "AutoClick is tapping. Tap to open controls."
-                    finished -> "AutoClick finished its budget. Tap to open controls."
-                    else -> "AutoClick is idle. Tap to open controls."
-                }
+                contentDescription = bubbleDesc
             },
         contentAlignment = Alignment.Center,
     ) {
@@ -268,12 +274,14 @@ fun BubbleContent(
         ) {
             HandGlyph(color = glyphColor, modifier = Modifier.size(28.dp))
             Text(
-                text = when {
-                    paused -> "PAUSED"
-                    running -> "ON"
-                    finished -> "DONE"
-                    else -> "OFF"
-                },
+                text = stringResource(
+                    when {
+                        paused -> R.string.overlay_state_paused
+                        running -> R.string.overlay_state_on
+                        finished -> R.string.overlay_state_done
+                        else -> R.string.overlay_state_off
+                    },
+                ),
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontSize = 6.sp,
                     letterSpacing = 0.3.sp,
@@ -302,6 +310,7 @@ enum class PanelMode { CONTROLS, SETTINGS }
  */
 @Composable
 fun HidePopover(onHide: () -> Unit) {
+    val hideDesc = stringResource(R.string.overlay_cd_hide)
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = PodFill,
@@ -314,7 +323,7 @@ fun HidePopover(onHide: () -> Unit) {
                 .clip(RoundedCornerShape(14.dp))
                 .background(PodTonal)
                 .clickable(onClick = onHide)
-                .semantics { contentDescription = "Hide the floating hand and stop" },
+                .semantics { contentDescription = hideDesc },
             contentAlignment = Alignment.Center,
         ) {
             EyeOffGlyph(color = PodIcon, modifier = Modifier.size(18.dp))
@@ -328,6 +337,7 @@ fun PanelContent(
     mode: PanelMode,
     config: ClickerConfig,
     running: Boolean,
+    activeAction: ClickerAction,
     errorText: String?,
     onStartStop: () -> Unit,
     onToggleSettings: () -> Unit,
@@ -342,6 +352,7 @@ fun PanelContent(
         SettingsPanel(
             config = config,
             running = running,
+            activeAction = activeAction,
             onSelectCell = onSelectCell,
             onActionSelected = onActionSelected,
             onScrollDirection = onScrollDirection,
@@ -352,6 +363,7 @@ fun PanelContent(
         return
     }
 
+    val activeScrolling = activeAction == ClickerAction.SCROLL
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
@@ -367,12 +379,14 @@ fun PanelContent(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 PanelButton(
-                    description = when {
-                        running && config.isScrolling -> "Stop scrolling"
-                        running -> "Stop tapping"
-                        config.isScrolling -> "Start scrolling"
-                        else -> "Start tapping"
-                    },
+                    description = stringResource(
+                        when {
+                            running && activeScrolling -> R.string.button_stop_scrolling
+                            running -> R.string.button_stop_tapping
+                            activeScrolling -> R.string.button_start_scrolling
+                            else -> R.string.button_start_tapping
+                        },
+                    ),
                     containerColor = if (running) {
                         MaterialTheme.colorScheme.error
                     } else {
@@ -389,7 +403,7 @@ fun PanelContent(
                 }
 
                 PanelButton(
-                    description = "Settings",
+                    description = stringResource(R.string.overlay_cd_settings),
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     onClick = onToggleSettings,
@@ -399,7 +413,7 @@ fun PanelContent(
                 // promise for a panel that has nothing below it; the third button closes the panel
                 // and leaves the hand, which is exactly what an X means.
                 PanelButton(
-                    description = "Close panel",
+                    description = stringResource(R.string.overlay_cd_close_panel),
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     onClick = onCollapse,
@@ -455,6 +469,7 @@ private fun PanelButton(
 private fun SettingsPanel(
     config: ClickerConfig,
     running: Boolean,
+    activeAction: ClickerAction,
     onSelectCell: (Int) -> Unit,
     onActionSelected: (ClickerAction) -> Unit,
     onScrollDirection: (ScrollDirection) -> Unit,
@@ -462,6 +477,8 @@ private fun SettingsPanel(
     onDone: () -> Unit,
     onOpenApp: () -> Unit,
 ) {
+    val openAppDesc = stringResource(R.string.overlay_cd_open_app)
+    val closeSettingsDesc = stringResource(R.string.overlay_cd_close_settings)
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
@@ -480,7 +497,7 @@ private fun SettingsPanel(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = "Settings",
+                    text = stringResource(R.string.overlay_settings_title),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -499,10 +516,10 @@ private fun SettingsPanel(
                             )
                             .clickable(onClick = onOpenApp)
                             .padding(horizontal = 10.dp, vertical = 5.dp)
-                            .semantics { contentDescription = "Open the app" },
+                            .semantics { contentDescription = openAppDesc },
                     ) {
                         Text(
-                            text = "Open",
+                            text = stringResource(R.string.overlay_button_open),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
@@ -513,10 +530,10 @@ private fun SettingsPanel(
                             .background(MaterialTheme.colorScheme.primaryContainer)
                             .clickable(onClick = onDone)
                             .padding(horizontal = 10.dp, vertical = 5.dp)
-                            .semantics { contentDescription = "Close settings" },
+                            .semantics { contentDescription = closeSettingsDesc },
                     ) {
                         Text(
-                            text = "Done",
+                            text = stringResource(R.string.overlay_button_done),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
@@ -526,14 +543,14 @@ private fun SettingsPanel(
 
             // The same persisted action as the app's Control switch; locked while running.
             ActionSwitch(
-                selected = config.action,
+                selected = activeAction,
                 onSelect = onActionSelected,
                 enabled = !running,
             )
 
-            if (config.isScrolling) {
+            if (activeAction == ClickerAction.SCROLL) {
                 Text(
-                    text = "Direction",
+                    text = stringResource(R.string.overlay_label_direction),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -544,7 +561,7 @@ private fun SettingsPanel(
                 )
             } else {
                 Text(
-                    text = "Target cell",
+                    text = stringResource(R.string.overlay_label_target_cell),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -567,7 +584,7 @@ private fun SettingsPanel(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = "Every",
+                    text = stringResource(R.string.overlay_label_every),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -577,12 +594,12 @@ private fun SettingsPanel(
                 ) {
                     StepButton(
                         label = "\u2212",
-                        description = "Decrease interval",
+                        description = stringResource(R.string.overlay_cd_decrease_interval),
                         enabled = config.intervalSeconds > ClickerConfig.MIN_INTERVAL_SECONDS,
                         onClick = { onIntervalChange(-1) },
                     )
                     Text(
-                        text = "${config.intervalSeconds}s",
+                        text = stringResource(R.string.seconds_short_format, config.intervalSeconds),
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface,
                         textAlign = TextAlign.Center,
@@ -590,7 +607,7 @@ private fun SettingsPanel(
                     )
                     StepButton(
                         label = "+",
-                        description = "Increase interval",
+                        description = stringResource(R.string.overlay_cd_increase_interval),
                         enabled = config.intervalSeconds < ClickerConfig.MAX_INTERVAL_SECONDS,
                         onClick = { onIntervalChange(1) },
                     )

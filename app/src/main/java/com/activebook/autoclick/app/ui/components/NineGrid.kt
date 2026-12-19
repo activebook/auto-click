@@ -24,10 +24,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
+import com.activebook.autoclick.app.R
 import com.activebook.autoclick.app.domain.geometry.RelativePoint
 
 /** Target marker: ring plus center dot. */
@@ -104,6 +106,7 @@ private fun NineCells(
                     val index = row * 3 + column
                     val selected = showSelection && index == selectedIndex
                     val shape = RoundedCornerShape(12.dp)
+                    val cellDesc = stringResource(R.string.grid_cell_cd, index + 1)
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -127,7 +130,7 @@ private fun NineCells(
                             )
                             .clickable { onSelect(index) }
                             .semantics {
-                                contentDescription = "Target cell ${index + 1}"
+                                contentDescription = cellDesc
                             },
                         contentAlignment = labelAlignment,
                     ) {

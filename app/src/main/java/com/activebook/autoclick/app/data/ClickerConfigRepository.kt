@@ -65,17 +65,39 @@ class ClickerConfigRepository(context: Context) {
     }
 
     suspend fun updateConfig(config: ClickerConfig) {
+        editConfig { config }
+    }
+
+    /**
+     * Atomically reads the latest persisted config, applies [transform], and writes the clamped
+     * result inside one DataStore transaction so concurrent edits never clobber each other.
+     */
+    suspend fun editConfig(transform: (ClickerConfig) -> ClickerConfig) {
         dataStore.edit { preferences ->
-            preferences[Keys.CELL_INDEX] = config.cellIndex
-            preferences[Keys.TARGET_MODE] = config.targetMode.name
-            preferences[Keys.TARGET_X] = config.point.x
-            preferences[Keys.TARGET_Y] = config.point.y
-            preferences[Keys.INTERVAL_MS] = config.intervalMs
-            preferences[Keys.STOP_AFTER_TAPS] = config.stopAfterTaps
-            preferences[Keys.HAPTIC] = config.hapticOnTap
-            preferences[Keys.FLASH] = config.flashOnTap
-            preferences[Keys.ACTION] = config.action.name
-            preferences[Keys.SCROLL_DIRECTION] = config.scrollDirection.name
+            val current = preferences.toConfig()
+            val candidate = transform(current)
+            val next = ClickerConfig.of(
+                cellIndex = candidate.cellIndex,
+                intervalMs = candidate.intervalMs,
+                stopAfterTaps = candidate.stopAfterTaps,
+                hapticOnTap = candidate.hapticOnTap,
+                flashOnTap = candidate.flashOnTap,
+                targetMode = candidate.targetMode,
+                point = candidate.point,
+                action = candidate.action,
+                scrollDirection = candidate.scrollDirection,
+            )
+            if (next == current) return@edit
+            preferences[Keys.CELL_INDEX] = next.cellIndex
+            preferences[Keys.TARGET_MODE] = next.targetMode.name
+            preferences[Keys.TARGET_X] = next.point.x
+            preferences[Keys.TARGET_Y] = next.point.y
+            preferences[Keys.INTERVAL_MS] = next.intervalMs
+            preferences[Keys.STOP_AFTER_TAPS] = next.stopAfterTaps
+            preferences[Keys.HAPTIC] = next.hapticOnTap
+            preferences[Keys.FLASH] = next.flashOnTap
+            preferences[Keys.ACTION] = next.action.name
+            preferences[Keys.SCROLL_DIRECTION] = next.scrollDirection.name
         }
     }
 

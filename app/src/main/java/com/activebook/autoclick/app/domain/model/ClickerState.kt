@@ -34,6 +34,7 @@ sealed interface ClickerState {
     data object Idle : ClickerState
 
     data class Running(
+        val action: ClickerAction,
         val startedAtUptime: Long,
         val tapCount: Long,
         val skippedTicks: Long,
@@ -47,6 +48,7 @@ sealed interface ClickerState {
      * bubble can say "DONE" and the counter stays visible instead of silently reading "OFF".
      */
     data class Finished(
+        val action: ClickerAction,
         val tapCount: Long,
         val skippedTicks: Long,
     ) : ClickerState

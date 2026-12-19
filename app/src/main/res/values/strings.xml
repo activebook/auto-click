@@ -1,9 +1,11 @@
 <resources>
     <string name="app_name">AutoClick</string>
+    <string name="app_tagline">Auto tap &amp; scroll</string>
 
     <string name="accessibility_service_label">AutoClick</string>
     <string name="accessibility_service_description">AutoClick uses this service to send a tap at the screen position you chose — or a swipe scroll in the direction you chose — repeating on the interval you set. It never reads what is shown on your screen and never sends your data anywhere.</string>
 
+    <!-- Notifications -->
     <string name="notification_channel_name">AutoClick status</string>
     <string name="notification_channel_description">Shows whether AutoClick is running, with stop controls.</string>
     <string name="notification_title_idle">AutoClick — idle</string>
@@ -14,5 +16,160 @@
     <string name="notification_action_stop">Stop</string>
     <string name="notification_action_start">Start</string>
     <string name="notification_action_hide">Hide hand</string>
+    <string name="notification_text_idle_hand">Floating hand ready · every %1$ds</string>
+    <string name="notification_text_idle_ready">Ready · every %1$ds</string>
+    <string name="notification_text_paused">Paused while the screen is off · %1$s so far</string>
+    <string name="notification_text_running">%1$s · every %2$ds</string>
+    <string name="notification_text_finished">Finished its budget · %1$s delivered · tap Start to run again</string>
 
+    <plurals name="action_count_taps">
+        <item quantity="one">%d tap</item>
+        <item quantity="other">%d taps</item>
+    </plurals>
+    <plurals name="action_count_scrolls">
+        <item quantity="one">%d scroll</item>
+        <item quantity="other">%d scrolls</item>
+    </plurals>
+
+    <!-- Failure messages -->
+    <string name="failure_no_accessibility">Accessibility is off. Enable Settings › Accessibility › AutoClick.</string>
+    <string name="failure_no_overlay_permission">Floating window permission is off. Allow \"Display over other apps\".</string>
+    <string name="failure_display_unavailable">Screen size could not be read. Turn the screen on and try again.</string>
+    <string name="failure_service_disconnected">The accessibility service disconnected. Re-enable it to keep running.</string>
+    <string name="failure_target_covered_by_bubble">The floating hand is in the way. Drag it away, then start again.</string>
+
+    <!-- Shared controls -->
+    <string name="action_tap">Tap</string>
+    <string name="action_scroll">Scroll</string>
+    <string name="direction_left_cd">Scroll left</string>
+    <string name="direction_right_cd">Scroll right</string>
+    <string name="direction_up_cd">Scroll up</string>
+    <string name="direction_down_cd">Scroll down</string>
+    <string name="grid_cell_cd">Target cell %1$d</string>
+    <string name="grid_cell_name">Row %1$d, column %2$d</string>
+    <string name="grid_cell_name_center">Row %1$d, column %2$d (center)</string>
+    <string name="interval_every_format">Every %1$ds</string>
+    <string name="seconds_short_format">%1$ds</string>
+
+    <!-- Main screen: Control -->
+    <string name="section_control_title">Control</string>
+    <string name="status_paused">Paused</string>
+    <string name="status_scrolling">Scrolling</string>
+    <string name="status_tapping">Tapping</string>
+    <string name="status_finished">Finished</string>
+    <string name="status_needs_attention">Needs attention</string>
+    <string name="status_idle">Idle</string>
+    <string name="tip_drag_hand_away">Tip: drag the hand to the opposite edge, then press start again.</string>
+    <string name="button_stop_scrolling">Stop scrolling</string>
+    <string name="button_stop_tapping">Stop tapping</string>
+    <string name="button_start_scrolling">Start scrolling</string>
+    <string name="button_start_tapping">Start tapping</string>
+    <string name="permissions_required_intro">AutoClick needs both of these:</string>
+    <string name="button_enable_accessibility">Enable Accessibility</string>
+    <string name="button_enable_overlay">Enable Display over other apps</string>
+
+    <!-- Main screen: Floating hand -->
+    <string name="section_floating_hand_title">Floating hand</string>
+    <string name="switch_show_floating_hand">Show floating hand</string>
+    <string name="hint_needs_both_permissions">Needs Accessibility and \"Display over other apps\" first.</string>
+    <string name="hint_needs_overlay_permission">Needs \"Display over other apps\" first.</string>
+    <string name="hint_needs_accessibility_permission">Needs Accessibility first.</string>
+    <string name="hint_hand_shown">The hand floats over other apps.</string>
+    <string name="hint_hand_hidden">Hidden. Turn on to bring it back.</string>
+
+    <!-- Main screen: Target / scroll -->
+    <string name="section_scroll_title">Where to scroll</string>
+    <string name="section_scroll_subtitle">Direction the page moves. Every swipe runs through the centre of the screen.</string>
+    <string name="section_tap_title">Where to tap</string>
+    <string name="section_tap_subtitle">A cell centre, or any spot you point at.</string>
+    <string name="target_exact_spot">Exact spot</string>
+    <string name="target_exact_spot_coords">%1$s · %2$s from the top-left of the screen</string>
+    <string name="target_cell_center_hint">Its centre is pressed.</string>
+    <string name="button_pick_cell">Pick a cell</string>
+    <string name="button_pick_exact_spot">Pick exact spot</string>
+
+    <!-- Main screen: Interval & budget -->
+    <string name="section_interval_title">Interval</string>
+    <string name="section_interval_subtitle">Seconds to wait between two taps or scrolls.</string>
+    <string name="label_seconds">Seconds</string>
+    <string name="range_seconds_format">%1$d–%2$d s</string>
+    <string name="label_stop_after">Stop after</string>
+    <string name="preset_never">Never</string>
+    <string name="label_scrolls">Scrolls</string>
+    <string name="label_taps">Taps</string>
+    <string name="noun_scrolls">scrolls</string>
+    <string name="noun_taps">taps</string>
+    <string name="noun_scroll">scroll</string>
+    <string name="noun_tap">tap</string>
+    <string name="range_budget_format">0–%1$d %2$s · 0 = never</string>
+    <string name="budget_runs_until_stopped">Runs until you stop it.</string>
+    <string name="budget_stops_after_one">Stops by itself after 1 %1$s.</string>
+    <string name="budget_stops_after_many">Stops by itself after %1$d %2$s.</string>
+
+    <!-- Main screen: Advanced -->
+    <string name="section_advanced_title">Advanced</string>
+    <string name="section_advanced_subtitle">Feedback while it runs. Both on by default.</string>
+    <string name="badge_all_on">All on</string>
+    <string name="badge_some_off">Some off</string>
+    <string name="switch_vibrate">Vibrate</string>
+    <string name="hint_vibrate">A short buzz on every tap or scroll.</string>
+    <string name="switch_flash_marker">Flash marker</string>
+    <string name="hint_flash_marker">A ring where the action starts.</string>
+
+    <!-- Main screen: Permissions -->
+    <string name="section_permissions_title">Before you start</string>
+    <string name="section_permissions_subtitle">Two are required. Tap a switch to open its system screen.</string>
+    <string name="badge_all_set">All set</string>
+    <string name="badge_count_of_four">%1$d of 4</string>
+    <string name="permission_overlay_label">Display over other apps</string>
+    <string name="permission_overlay_hint">Shows the floating hand.</string>
+    <string name="permission_accessibility_label">Accessibility: AutoClick</string>
+    <string name="permission_accessibility_hint">Sends the taps and scrolls.</string>
+    <string name="label_optional">Optional</string>
+    <string name="permission_notifications_label">Notifications</string>
+    <string name="permission_notifications_hint">Status line with a Stop button.</string>
+    <string name="permission_battery_label">Battery: unrestricted</string>
+    <string name="permission_battery_hint">Keeps the service alive.</string>
+    <string name="hint_restricted_settings">Greyed out? App info › Allow restricted settings.</string>
+
+    <!-- Main screen: Footer -->
+    <string name="privacy_footer">Taps and scrolls are sent through the accessibility service. Nothing is read from the screen and nothing leaves the phone.</string>
+
+    <!-- Floating overlay -->
+    <string name="overlay_cd_paused">AutoClick is paused. Tap to open controls.</string>
+    <string name="overlay_cd_scrolling">AutoClick is scrolling. Tap to open controls.</string>
+    <string name="overlay_cd_tapping">AutoClick is tapping. Tap to open controls.</string>
+    <string name="overlay_cd_finished">AutoClick finished its budget. Tap to open controls.</string>
+    <string name="overlay_cd_idle">AutoClick is idle. Tap to open controls.</string>
+    <string name="overlay_state_paused">PAUSED</string>
+    <string name="overlay_state_on">ON</string>
+    <string name="overlay_state_done">DONE</string>
+    <string name="overlay_state_off">OFF</string>
+    <string name="overlay_cd_hide">Hide the floating hand and stop</string>
+    <string name="overlay_cd_settings">Settings</string>
+    <string name="overlay_cd_close_panel">Close panel</string>
+    <string name="overlay_settings_title">Settings</string>
+    <string name="overlay_button_open">Open</string>
+    <string name="overlay_cd_open_app">Open the app</string>
+    <string name="overlay_button_done">Done</string>
+    <string name="overlay_cd_close_settings">Close settings</string>
+    <string name="overlay_label_direction">Direction</string>
+    <string name="overlay_label_target_cell">Target cell</string>
+    <string name="overlay_label_every">Every</string>
+    <string name="overlay_cd_decrease_interval">Decrease interval</string>
+    <string name="overlay_cd_increase_interval">Increase interval</string>
+
+    <!-- Grid picker -->
+    <string name="picker_tip_cell">Tap a cell</string>
+    <string name="picker_tip_exact">Tap the exact spot</string>
+
+    <!-- Toasts / diagnostics -->
+    <string name="toast_rom_no_permission_screen">This ROM has no screen for that permission</string>
+    <string name="toast_rom_no_revoke_screen">No screen to take that back</string>
+    <string name="toast_rom_disallowed_screen">This ROM does not allow that screen</string>
+    <string name="toast_rom_no_overlay_screen">This ROM has no floating window screen — look for \"Display over other apps\" in App info</string>
+    <string name="toast_finding_accessibility">Finding \"AutoClick\" — please wait</string>
+    <string name="toast_click_highlighted_row">Click the highlighted row</string>
+    <string name="toast_scroll_to_downloaded">Scroll to \"Downloaded services\" — first row</string>
+    <string name="toast_open_app_failed">Could not open AutoClick: %1$s</string>
 </resources>

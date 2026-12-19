@@ -25,6 +25,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.activebook.autoclick.app.AppContainer
 import com.activebook.autoclick.app.AutoClickApplication
+import com.activebook.autoclick.app.R
 import com.activebook.autoclick.app.domain.model.ClickerAction
 import com.activebook.autoclick.app.domain.model.ClickerConfig
 import com.activebook.autoclick.app.domain.model.ScrollDirection
@@ -144,8 +145,8 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onStop = { container.coordinator.stop() },
-                    // Tapping any cell is an explicit "go back to coarse" and to Tap: the mode
-                    // changes with the gesture, so the pin disappears the moment a cell is chosen.
+                    // Tapping any cell goes back to coarse aiming; switch to Tap only when idle so
+                    // a live scroll session stays aligned with persisted config.
                     onCellSelected = { index ->
                         applyConfig(cell = index, targetMode = TargetMode.CELL, action = ClickerAction.TAP)
                     },
@@ -188,8 +189,8 @@ class MainActivity : ComponentActivity() {
                         )
                     },
                     onPickTarget = { mode ->
-                        // The pickers belong to Where to tap: opening one makes Tap the action
-                        // before the screen is covered, so the choice is already made on return.
+                        // The pickers belong to Where to tap: switch to Tap only when idle so a
+                        // live scroll run never drifts out of sync with persisted config.
                         applyConfig(action = ClickerAction.TAP)
                         startActivity(GridPickerActivity.intent(this@MainActivity, mode))
                     },
@@ -208,22 +209,22 @@ class MainActivity : ComponentActivity() {
         action: ClickerAction? = null,
         scrollDirection: ScrollDirection? = null,
     ) {
-        val current = container.config.value
-        val next = ClickerConfig.ofSeconds(
-            cellIndex = cell ?: current.cellIndex,
-            intervalSeconds = seconds ?: current.intervalSeconds,
-            stopAfterTaps = stopAfterTaps ?: current.stopAfterTaps,
-            hapticOnTap = haptic ?: current.hapticOnTap,
-            flashOnTap = flash ?: current.flashOnTap,
-            // Every write carries the mode, point, action and direction forward, so changing the
-            // interval can never silently drop an exact target or reset the action.
-            targetMode = targetMode ?: current.targetMode,
-            point = current.point,
-            action = action ?: current.action,
-            scrollDirection = scrollDirection ?: current.scrollDirection,
-        )
-        if (next == current) return
-        container.updateConfig(next)
+        container.editConfig { current ->
+            val running = container.coordinator.state.value is ClickerState.Running
+            ClickerConfig.ofSeconds(
+                cellIndex = cell ?: current.cellIndex,
+                intervalSeconds = seconds ?: current.intervalSeconds,
+                stopAfterTaps = stopAfterTaps ?: current.stopAfterTaps,
+                hapticOnTap = haptic ?: current.hapticOnTap,
+                flashOnTap = flash ?: current.flashOnTap,
+                // Every write carries the mode, point, action and direction forward, so changing
+                // the interval can never silently drop an exact target or reset the action.
+                targetMode = targetMode ?: current.targetMode,
+                point = current.point,
+                action = if (running) current.action else (action ?: current.action),
+                scrollDirection = scrollDirection ?: current.scrollDirection,
+            )
+        }
     }
 
     /**
@@ -235,11 +236,13 @@ class MainActivity : ComponentActivity() {
         } catch (error: ActivityNotFoundException) {
             Toast.makeText(
                 this,
-                if (checked) "This ROM has no screen for that permission" else "No screen to take that back",
+                getString(
+                    if (checked) R.string.toast_rom_no_permission_screen else R.string.toast_rom_no_revoke_screen,
+                ),
                 Toast.LENGTH_LONG,
             ).show()
         } catch (error: SecurityException) {
-            Toast.makeText(this, "This ROM does not allow that screen", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, getString(R.string.toast_rom_disallowed_screen), Toast.LENGTH_LONG).show()
         }
     }
 
@@ -252,8 +255,7 @@ class MainActivity : ComponentActivity() {
             container.stopWatchingForOverlayGrant()
             Toast.makeText(
                 this,
-                "This ROM has no floating window screen — look for \"Display over other apps\" " +
-                    "in App info",
+                getString(R.string.toast_rom_no_overlay_screen),
                 Toast.LENGTH_LONG,
             ).show()
         }
@@ -271,13 +273,13 @@ class MainActivity : ComponentActivity() {
     private fun openAccessibility() {
         val route = Permissions.openAccessibilitySettings(this)
         if (route == Permissions.AccessibilityRoute.HIGHLIGHTED) {
-            pendingHint = "Finding \"AutoClick\" — please wait"
+            pendingHint = getString(R.string.toast_finding_accessibility)
             pendingHintDeadline = SystemClock.elapsedRealtime() + 4_000L
             return
         }
 
         // Fallback route: there is no auto-scroll to announce, so one short instruction is enough.
-        showTopToast("Scroll to \"Downloaded services\" — first row")
+        showTopToast(getString(R.string.toast_scroll_to_downloaded))
     }
 
     /**
@@ -319,7 +321,7 @@ class MainActivity : ComponentActivity() {
         // One Toast lives ~3.5s and Settings' own highlight lands right at the end of that, so a
         // second, shorter line covers the scroll itself instead of repeating the first.
         handoffHandler.postDelayed({
-            if (handoffActive) showTopToast("Click the highlighted row")
+            if (handoffActive) showTopToast(getString(R.string.toast_click_highlighted_row))
         }, HANDOFF_SECOND_LINE_DELAY_MS)
     }
 

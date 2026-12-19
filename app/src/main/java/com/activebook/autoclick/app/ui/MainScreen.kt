@@ -50,6 +50,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -57,6 +58,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.activebook.autoclick.app.R
 import com.activebook.autoclick.app.domain.geometry.GridGeometry
 import com.activebook.autoclick.app.domain.model.ClickerAction
 import com.activebook.autoclick.app.domain.model.ClickerConfig
@@ -109,7 +111,8 @@ fun MainScreen(
     onPickTarget: (TargetMode) -> Unit,
 ) {
     val running = state is ClickerState.Running
-    val scrolling = config.isScrolling
+    val activeAction = (state as? ClickerState.Running)?.action ?: config.action
+    val scrolling = activeAction == ClickerAction.SCROLL
     // Two switches actually gate AutoClick: Access for the gesture itself, and Display over other
     // apps for the floating hand. Notifications and the battery exemption are comfort only.
     val canStart = permissions.accessibility && permissions.overlay
@@ -148,6 +151,7 @@ fun MainScreen(
         ControlCard(
             config = config,
             state = state,
+            activeAction = activeAction,
             running = running,
             canStart = canStart,
             accessibilityGranted = permissions.accessibility,
@@ -165,19 +169,21 @@ fun MainScreen(
         // after it was hidden. Hiding stops the run; this switch is the way back (ADR-021).
         val canShowHand = permissions.overlay && permissions.accessibility
         SectionCard(
-            title = "Floating hand",
+            title = stringResource(R.string.section_floating_hand_title),
             subtitle = null,
         ) {
             SwitchRow(
-                label = "Show floating hand",
-                hint = when {
-                    !permissions.overlay && !permissions.accessibility ->
-                        "Needs Accessibility and \"Display over other apps\" first."
-                    !permissions.overlay -> "Needs \"Display over other apps\" first."
-                    !permissions.accessibility -> "Needs Accessibility first."
-                    handVisible -> "The hand floats over other apps."
-                    else -> "Hidden. Turn on to bring it back."
-                },
+                label = stringResource(R.string.switch_show_floating_hand),
+                hint = stringResource(
+                    when {
+                        !permissions.overlay && !permissions.accessibility ->
+                            R.string.hint_needs_both_permissions
+                        !permissions.overlay -> R.string.hint_needs_overlay_permission
+                        !permissions.accessibility -> R.string.hint_needs_accessibility_permission
+                        handVisible -> R.string.hint_hand_shown
+                        else -> R.string.hint_hand_hidden
+                    },
+                ),
                 checked = handVisible && canShowHand,
                 onCheckedChange = onToggleHand,
                 enabled = canShowHand,
@@ -187,8 +193,8 @@ fun MainScreen(
         // Only the card for the current action is shown; the other is hidden, not dimmed.
         if (scrolling) {
             SectionCard(
-                title = "Where to scroll",
-                subtitle = "Direction the page moves. Every swipe runs through the centre of the screen.",
+                title = stringResource(R.string.section_scroll_title),
+                subtitle = stringResource(R.string.section_scroll_subtitle),
             ) {
                 DirectionRow(
                     selected = config.scrollDirection,
@@ -197,8 +203,8 @@ fun MainScreen(
             }
         } else {
             SectionCard(
-                title = "Where to tap",
-                subtitle = "A cell centre, or any spot you point at.",
+                title = stringResource(R.string.section_tap_title),
+                subtitle = stringResource(R.string.section_tap_subtitle),
             ) {
                 // Compact on purpose: this is an indicator of *where* the tap lands, not a control
                 // surface the size of the screen. A small square next to the description reads faster.
@@ -218,19 +224,22 @@ fun MainScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = if (config.isExactPoint) {
-                                "Exact spot"
+                                stringResource(R.string.target_exact_spot)
                             } else {
-                                GridGeometry.cellName(config.cellIndex)
+                                cellLabel(config.cellIndex)
                             },
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
                             text = if (config.isExactPoint) {
-                                percentOf(config.point.x) + " · " + percentOf(config.point.y) +
-                                    " from the top-left of the screen"
+                                stringResource(
+                                    R.string.target_exact_spot_coords,
+                                    percentOf(config.point.x),
+                                    percentOf(config.point.y),
+                                )
                             } else {
-                                "Its centre is pressed."
+                                stringResource(R.string.target_cell_center_hint)
                             },
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -248,13 +257,13 @@ fun MainScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     TargetPickButton(
-                        text = "Pick a cell",
+                        text = stringResource(R.string.button_pick_cell),
                         active = !config.isExactPoint,
                         onClick = { onPickTarget(TargetMode.CELL) },
                         modifier = Modifier.weight(1f),
                     )
                     TargetPickButton(
-                        text = "Pick exact spot",
+                        text = stringResource(R.string.button_pick_exact_spot),
                         active = config.isExactPoint,
                         onClick = { onPickTarget(TargetMode.POINT) },
                         modifier = Modifier.weight(1f),
@@ -265,6 +274,7 @@ fun MainScreen(
 
         IntervalCard(
             config = config,
+            activeAction = activeAction,
             onIntervalSeconds = onIntervalSeconds,
             onStopAfterTaps = onStopAfterTaps,
         )
@@ -280,8 +290,7 @@ fun MainScreen(
         if (allPermissions) permissionsSection()
 
         Text(
-            text = "Taps and scrolls are sent through the accessibility service. Nothing is read " +
-                "from the screen and nothing leaves the phone.",
+            text = stringResource(R.string.privacy_footer),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -304,9 +313,9 @@ private fun Header() {
         }
         Spacer(modifier = Modifier.width(14.dp))
         Column {
-            Text("AutoClick", style = MaterialTheme.typography.headlineSmall)
+            Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineSmall)
             Text(
-                text = "Auto tap & scroll",
+                text = stringResource(R.string.app_tagline),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -318,6 +327,7 @@ private fun Header() {
 private fun ControlCard(
     config: ClickerConfig,
     state: ClickerState,
+    activeAction: ClickerAction,
     running: Boolean,
     canStart: Boolean,
     accessibilityGranted: Boolean,
@@ -328,18 +338,20 @@ private fun ControlCard(
     onOpenAccessibility: () -> Unit,
     onOpenOverlay: () -> Unit,
 ) {
-    val scrolling = config.isScrolling
-    SectionCard(title = "Control", subtitle = null) {
+    val scrolling = activeAction == ClickerAction.SCROLL
+    SectionCard(title = stringResource(R.string.section_control_title), subtitle = null) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             val (dotColor, headline) = when (state) {
                 is ClickerState.Running -> if (state.paused) {
-                    WarningAmber to "Paused"
+                    WarningAmber to stringResource(R.string.status_paused)
                 } else {
-                    SuccessGreen to if (scrolling) "Scrolling" else "Tapping"
+                    SuccessGreen to stringResource(
+                        if (scrolling) R.string.status_scrolling else R.string.status_tapping,
+                    )
                 }
-                is ClickerState.Finished -> SuccessGreen to "Finished"
-                is ClickerState.Error -> MaterialTheme.colorScheme.error to "Needs attention"
-                ClickerState.Idle -> MaterialTheme.colorScheme.onSurfaceVariant to "Idle"
+                is ClickerState.Finished -> SuccessGreen to stringResource(R.string.status_finished)
+                is ClickerState.Error -> MaterialTheme.colorScheme.error to stringResource(R.string.status_needs_attention)
+                ClickerState.Idle -> MaterialTheme.colorScheme.onSurfaceVariant to stringResource(R.string.status_idle)
             }
             Box(
                 modifier = Modifier
@@ -351,7 +363,7 @@ private fun ControlCard(
             Text(headline, style = MaterialTheme.typography.titleMedium)
             Spacer(modifier = Modifier.weight(1f))
             Text(
-                text = "Every ${config.intervalSeconds}s",
+                text = stringResource(R.string.interval_every_format, config.intervalSeconds),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -362,7 +374,7 @@ private fun ControlCard(
         // one thing the user cannot infer and cannot act on without reading it.
         if (state is ClickerState.Error) {
             Text(
-                text = failureMessage(state.reason),
+                text = stringResource(failureMessageRes(state.reason)),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.error,
             )
@@ -370,7 +382,7 @@ private fun ControlCard(
 
         if (state is ClickerState.Error && state.reason == FailureReason.TARGET_COVERED_BY_BUBBLE) {
             Text(
-                text = "Tip: drag the hand to the opposite edge, then press start again.",
+                text = stringResource(R.string.tip_drag_hand_away),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -378,7 +390,7 @@ private fun ControlCard(
 
         // The action is chosen right above the button it changes; locked while running.
         ActionSwitch(
-            selected = config.action,
+            selected = activeAction,
             onSelect = onActionSelected,
             enabled = !running,
         )
@@ -397,12 +409,14 @@ private fun ControlCard(
             },
         ) {
             Text(
-                when {
-                    running && scrolling -> "Stop scrolling"
-                    running -> "Stop tapping"
-                    scrolling -> "Start scrolling"
-                    else -> "Start tapping"
-                },
+                stringResource(
+                    when {
+                        running && scrolling -> R.string.button_stop_scrolling
+                        running -> R.string.button_stop_tapping
+                        scrolling -> R.string.button_start_scrolling
+                        else -> R.string.button_start_tapping
+                    },
+                ),
             )
         }
 
@@ -410,16 +424,16 @@ private fun ControlCard(
         // missing at once on a fresh install, so two buttons is the honest state, not clutter.
         if (!accessibilityGranted || !overlayGranted) {
             Text(
-                text = "AutoClick needs both of these:",
+                text = stringResource(R.string.permissions_required_intro),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         if (!accessibilityGranted) {
-            EnableButton("Enable Accessibility", onOpenAccessibility)
+            EnableButton(stringResource(R.string.button_enable_accessibility), onOpenAccessibility)
         }
         if (!overlayGranted) {
-            EnableButton("Enable Display over other apps", onOpenOverlay)
+            EnableButton(stringResource(R.string.button_enable_overlay), onOpenOverlay)
         }
     }
 }
@@ -442,47 +456,51 @@ private fun PermissionsCard(
     ).count { it }
 
     CollapsibleSectionCard(
-        title = "Before you start",
-        subtitle = "Two are required. Tap a switch to open its system screen.",
-        badge = if (granted == 4) "All set" else "$granted of 4",
+        title = stringResource(R.string.section_permissions_title),
+        subtitle = stringResource(R.string.section_permissions_subtitle),
+        badge = if (granted == 4) {
+            stringResource(R.string.badge_all_set)
+        } else {
+            stringResource(R.string.badge_count_of_four, granted)
+        },
         expanded = expanded,
         onToggle = onToggle,
     ) {
         PermissionSwitchRow(
-            label = "Display over other apps",
-            hint = "Shows the floating hand.",
+            label = stringResource(R.string.permission_overlay_label),
+            hint = stringResource(R.string.permission_overlay_hint),
             granted = permissions.overlay,
             onToggle = onToggleOverlay,
         )
         PermissionSwitchRow(
-            label = "Accessibility: AutoClick",
-            hint = "Sends the taps and scrolls.",
+            label = stringResource(R.string.permission_accessibility_label),
+            hint = stringResource(R.string.permission_accessibility_hint),
             granted = permissions.accessibility,
             onToggle = onToggleAccessibility,
         )
 
         Text(
-            text = "Optional",
+            text = stringResource(R.string.label_optional),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
         PermissionSwitchRow(
-            label = "Notifications",
-            hint = "Status line with a Stop button.",
+            label = stringResource(R.string.permission_notifications_label),
+            hint = stringResource(R.string.permission_notifications_hint),
             granted = permissions.notifications,
             onToggle = onToggleNotifications,
         )
         PermissionSwitchRow(
-            label = "Battery: unrestricted",
-            hint = "Keeps the service alive.",
+            label = stringResource(R.string.permission_battery_label),
+            hint = stringResource(R.string.permission_battery_hint),
             granted = permissions.batteryUnrestricted,
             onToggle = onToggleBattery,
         )
 
         if (!permissions.accessibility) {
             Text(
-                text = "Greyed out? App info › Allow restricted settings.",
+                text = stringResource(R.string.hint_restricted_settings),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -633,21 +651,23 @@ private fun AdvancedCard(
     var expanded by remember { mutableStateOf(false) }
 
     CollapsibleSectionCard(
-        title = "Advanced",
-        subtitle = "Feedback while it runs. Both on by default.",
-        badge = if (config.hapticOnTap && config.flashOnTap) "All on" else "Some off",
+        title = stringResource(R.string.section_advanced_title),
+        subtitle = stringResource(R.string.section_advanced_subtitle),
+        badge = stringResource(
+            if (config.hapticOnTap && config.flashOnTap) R.string.badge_all_on else R.string.badge_some_off,
+        ),
         expanded = expanded,
         onToggle = { expanded = !expanded },
     ) {
         SwitchRow(
-            label = "Vibrate",
-            hint = "A short buzz on every tap or scroll.",
+            label = stringResource(R.string.switch_vibrate),
+            hint = stringResource(R.string.hint_vibrate),
             checked = config.hapticOnTap,
             onCheckedChange = onHaptics,
         )
         SwitchRow(
-            label = "Flash marker",
-            hint = "A ring where the action starts.",
+            label = stringResource(R.string.switch_flash_marker),
+            hint = stringResource(R.string.hint_flash_marker),
             checked = config.flashOnTap,
             onCheckedChange = onFlash,
         )
@@ -657,6 +677,7 @@ private fun AdvancedCard(
 @Composable
 private fun IntervalCard(
     config: ClickerConfig,
+    activeAction: ClickerAction,
     onIntervalSeconds: (Int) -> Unit,
     onStopAfterTaps: (Int) -> Unit,
 ) {
@@ -672,11 +693,12 @@ private fun IntervalCard(
     val budgetValid = budgetParsed != null &&
         budgetParsed in ClickerConfig.NO_TAP_BUDGET..ClickerConfig.MAX_STOP_AFTER_TAPS
 
-    val noun = if (config.isScrolling) "scrolls" else "taps"
-    val nounOne = if (config.isScrolling) "scroll" else "tap"
+    val scrolling = activeAction == ClickerAction.SCROLL
+    val noun = stringResource(if (scrolling) R.string.noun_scrolls else R.string.noun_taps)
+    val nounOne = stringResource(if (scrolling) R.string.noun_scroll else R.string.noun_tap)
     SectionCard(
-        title = "Interval",
-        subtitle = "Seconds to wait between two taps or scrolls.",
+        title = stringResource(R.string.section_interval_title),
+        subtitle = stringResource(R.string.section_interval_subtitle),
     ) {
         Row(
             modifier = Modifier
@@ -686,7 +708,7 @@ private fun IntervalCard(
         ) {
             INTERVAL_PRESETS.forEach { preset ->
                 PresetChip(
-                    text = "${preset}s",
+                    text = stringResource(R.string.seconds_short_format, preset),
                     selected = preset == config.intervalSeconds,
                     onClick = { onIntervalSeconds(preset) },
                 )
@@ -694,7 +716,7 @@ private fun IntervalCard(
         }
 
         CompactNumberRow(
-            label = "Seconds",
+            label = stringResource(R.string.label_seconds),
             value = text,
             onValueChange = { value -> text = value.filter(Char::isDigit).take(4) },
             isError = text.isNotEmpty() && !valid,
@@ -707,7 +729,11 @@ private fun IntervalCard(
         )
 
         Text(
-            text = "${ClickerConfig.MIN_INTERVAL_SECONDS}–${ClickerConfig.MAX_INTERVAL_SECONDS} s",
+            text = stringResource(
+                R.string.range_seconds_format,
+                ClickerConfig.MIN_INTERVAL_SECONDS,
+                ClickerConfig.MAX_INTERVAL_SECONDS,
+            ),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -715,7 +741,7 @@ private fun IntervalCard(
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
         Text(
-            text = "Stop after",
+            text = stringResource(R.string.label_stop_after),
             style = MaterialTheme.typography.bodyMedium,
         )
         Row(
@@ -727,7 +753,7 @@ private fun IntervalCard(
             TAP_BUDGET_PRESETS.forEach { preset ->
                 PresetChip(
                     text = when (preset) {
-                        0 -> "Never"
+                        0 -> stringResource(R.string.preset_never)
                         else -> "$preset"
                     },
                     selected = preset == config.stopAfterTaps,
@@ -737,7 +763,7 @@ private fun IntervalCard(
         }
 
         CompactNumberRow(
-            label = if (config.isScrolling) "Scrolls" else "Taps",
+            label = stringResource(if (scrolling) R.string.label_scrolls else R.string.label_taps),
             value = budgetText,
             onValueChange = { value -> budgetText = value.filter(Char::isDigit).take(6) },
             isError = budgetText.isNotEmpty() && !budgetValid,
@@ -750,16 +776,20 @@ private fun IntervalCard(
         )
 
         Text(
-            text = "0–${ClickerConfig.MAX_STOP_AFTER_TAPS} $noun · 0 = never",
+            text = stringResource(
+                R.string.range_budget_format,
+                ClickerConfig.MAX_STOP_AFTER_TAPS,
+                noun,
+            ),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
         Text(
             text = when (config.stopAfterTaps) {
-                ClickerConfig.NO_TAP_BUDGET -> "Runs until you stop it."
-                1 -> "Stops by itself after 1 $nounOne."
-                else -> "Stops by itself after ${config.stopAfterTaps} $noun."
+                ClickerConfig.NO_TAP_BUDGET -> stringResource(R.string.budget_runs_until_stopped)
+                1 -> stringResource(R.string.budget_stops_after_one, nounOne)
+                else -> stringResource(R.string.budget_stops_after_many, config.stopAfterTaps, noun)
             },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -953,6 +983,21 @@ private fun TargetPickButton(
     ) {
         Text(text = text, style = MaterialTheme.typography.labelMedium, maxLines = 1)
     }
+}
+
+@Composable
+private fun cellLabel(cellIndex: Int): String {
+    val row = GridGeometry.rowOf(cellIndex) + 1
+    val column = GridGeometry.columnOf(cellIndex) + 1
+    return stringResource(
+        if (cellIndex == GridGeometry.CENTER_CELL_INDEX) {
+            R.string.grid_cell_name_center
+        } else {
+            R.string.grid_cell_name
+        },
+        row,
+        column,
+    )
 }
 
 /** "52%" — two digits are enough to tell two spots apart and never look like a precision claim. */

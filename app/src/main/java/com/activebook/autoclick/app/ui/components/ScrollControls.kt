@@ -17,11 +17,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.activebook.autoclick.app.R
 import com.activebook.autoclick.app.domain.model.ClickerAction
 import com.activebook.autoclick.app.domain.model.ScrollDirection
 
@@ -43,14 +45,14 @@ fun ActionSwitch(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         ActionSegment(
-            label = "Tap",
+            label = stringResource(R.string.action_tap),
             active = selected == ClickerAction.TAP,
             enabled = enabled,
             onClick = { onSelect(ClickerAction.TAP) },
             modifier = Modifier.weight(1f),
         )
         ActionSegment(
-            label = "Scroll",
+            label = stringResource(R.string.action_scroll),
             active = selected == ClickerAction.SCROLL,
             enabled = enabled,
             onClick = { onSelect(ClickerAction.SCROLL) },
@@ -138,12 +140,13 @@ private fun DirectionButton(
     } else {
         MaterialTheme.colorScheme.onSurfaceVariant
     }
+    val contentDesc = stringResource(directionDescriptionRes(direction))
     Box(
         modifier = modifier
             .clip(shape)
             .background(container)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
-            .semantics { contentDescription = directionDescription(direction) },
+            .semantics { contentDescription = contentDesc },
         contentAlignment = Alignment.Center,
     ) {
         ArrowGlyph(color = content, direction = direction, modifier = Modifier.size(16.dp))
@@ -157,9 +160,9 @@ private val ROW_ORDER = listOf(
     ScrollDirection.RIGHT,
 )
 
-private fun directionDescription(direction: ScrollDirection): String = when (direction) {
-    ScrollDirection.LEFT -> "Scroll left"
-    ScrollDirection.RIGHT -> "Scroll right"
-    ScrollDirection.UP -> "Scroll up"
-    ScrollDirection.DOWN -> "Scroll down"
+private fun directionDescriptionRes(direction: ScrollDirection): Int = when (direction) {
+    ScrollDirection.LEFT -> R.string.direction_left_cd
+    ScrollDirection.RIGHT -> R.string.direction_right_cd
+    ScrollDirection.UP -> R.string.direction_up_cd
+    ScrollDirection.DOWN -> R.string.direction_down_cd
 }

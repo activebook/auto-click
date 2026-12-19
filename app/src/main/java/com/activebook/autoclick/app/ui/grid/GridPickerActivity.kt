@@ -30,15 +30,18 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.activebook.autoclick.app.AutoClickApplication
+import com.activebook.autoclick.app.R
 import com.activebook.autoclick.app.domain.geometry.RelativePoint
 import com.activebook.autoclick.app.domain.geometry.ScreenPoint
 import com.activebook.autoclick.app.domain.geometry.ScreenRect
 import com.activebook.autoclick.app.domain.model.ClickerAction
 import com.activebook.autoclick.app.domain.model.ClickerConfig
+import com.activebook.autoclick.app.domain.model.ClickerState
 import com.activebook.autoclick.app.domain.model.TargetMode
 import com.activebook.autoclick.app.ui.components.NineGrid
 import com.activebook.autoclick.app.ui.theme.AutoClickTheme
@@ -94,9 +97,9 @@ class GridPickerActivity : ComponentActivity() {
     ) {
         if (saving) return
         saving = true
-        val current = container().config.value
+        val running = container().coordinator.state.value is ClickerState.Running
         lifecycleScope.launch {
-            container().repository.updateConfig(
+            container().repository.editConfig { current ->
                 ClickerConfig.ofSeconds(
                     cellIndex = cellIndex ?: current.cellIndex,
                     intervalSeconds = current.intervalSeconds,
@@ -105,12 +108,12 @@ class GridPickerActivity : ComponentActivity() {
                     flashOnTap = current.flashOnTap,
                     targetMode = mode,
                     point = point ?: current.point,
-                    // The pickers belong to Where to tap: picking a cell or a spot always makes
-                    // Tap the action (set here too, so a slow DataStore write cannot race it).
-                    action = ClickerAction.TAP,
+                    // The pickers belong to Where to tap: switch to Tap only when idle so a
+                    // live scroll session never drifts out of sync with persisted config.
+                    action = if (running) current.action else ClickerAction.TAP,
                     scrollDirection = current.scrollDirection,
-                ),
-            )
+                )
+            }
             finish()
         }
     }
@@ -171,7 +174,9 @@ private fun GridPickerScreen(
         // a tap *is* the answer, and Back is how you leave, so a button would only cover the thing
         // the user came to see.
         TipLine(
-            text = if (mode == TargetMode.CELL) "Tap a cell" else "Tap the exact spot",
+            text = stringResource(
+                if (mode == TargetMode.CELL) R.string.picker_tip_cell else R.string.picker_tip_exact,
+            ),
             modifier = Modifier
                 .align(Alignment.Center)
                 .padding(horizontal = 24.dp),

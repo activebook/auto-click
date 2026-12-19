@@ -177,7 +177,7 @@ class OverlayService : Service() {
             onStopTapping = { container().coordinator.stop() },
             onOpenApp = { openApp() },
             onHideHand = { hideHand() },
-            onUpdateConfig = { container().updateConfig(it) },
+            onEditConfig = { transform -> container().editConfig(transform) },
             onSaveBubblePosition = { x, y -> container().saveBubblePosition(x, y) },
         )
         try {
@@ -208,8 +208,11 @@ class OverlayService : Service() {
             .onFailure { error ->
                 // Nothing else to try: say so rather than letting the button look dead.
                 runCatching {
-                    Toast.makeText(this, "Could not open AutoClick: ${error.message}", Toast.LENGTH_LONG)
-                        .show()
+                    Toast.makeText(
+                        this,
+                        getString(R.string.toast_open_app_failed, error.message.orEmpty()),
+                        Toast.LENGTH_LONG,
+                    ).show()
                 }
             }
     }
@@ -322,7 +325,11 @@ class OverlayService : Service() {
 
     private fun buildNotification(state: ClickerState): Notification {
         val config = container().config.value
-        val action = config.action
+        val action = when (state) {
+            is ClickerState.Running -> state.action
+            is ClickerState.Finished -> state.action
+            else -> config.action
+        }
         val title = when (state) {
             ClickerState.Idle -> getString(R.string.notification_title_idle)
             is ClickerState.Running -> getString(
@@ -338,22 +345,26 @@ class OverlayService : Service() {
         val text = when (state) {
             ClickerState.Idle ->
                 if (bubbleAvailable) {
-                    "Floating hand ready · every ${config.intervalSeconds}s"
+                    getString(R.string.notification_text_idle_hand, config.intervalSeconds)
                 } else {
-                    "Ready · every ${config.intervalSeconds}s"
+                    getString(R.string.notification_text_idle_ready, config.intervalSeconds)
                 }
 
             is ClickerState.Running ->
                 if (state.paused) {
-                    "Paused while the screen is off · ${actionLabel(action, state.tapCount)} so far"
+                    getString(R.string.notification_text_paused, actionLabel(action, state.tapCount))
                 } else {
-                    "${actionLabel(action, state.tapCount)} · every ${config.intervalSeconds}s"
+                    getString(
+                        R.string.notification_text_running,
+                        actionLabel(action, state.tapCount),
+                        config.intervalSeconds,
+                    )
                 }
 
             is ClickerState.Finished ->
-                "Finished its budget · ${actionLabel(action, state.tapCount)} delivered · tap Start to run again"
+                getString(R.string.notification_text_finished, actionLabel(action, state.tapCount))
 
-            is ClickerState.Error -> failureMessage(state.reason)
+            is ClickerState.Error -> failureMessage(this, state.reason)
         }
 
         val running = state is ClickerState.Running
@@ -393,9 +404,12 @@ class OverlayService : Service() {
     }
 
     /** "1 tap" / "n taps" or "1 scroll" / "n scrolls" — the noun follows the action. */
-    private fun actionLabel(action: ClickerAction, count: Long): String = when (action) {
-        ClickerAction.TAP -> if (count == 1L) "1 tap" else "$count taps"
-        ClickerAction.SCROLL -> if (count == 1L) "1 scroll" else "$count scrolls"
+    private fun actionLabel(action: ClickerAction, count: Long): String {
+        val pluralRes = when (action) {
+            ClickerAction.TAP -> R.plurals.action_count_taps
+            ClickerAction.SCROLL -> R.plurals.action_count_scrolls
+        }
+        return resources.getQuantityString(pluralRes, count.toInt(), count.toInt())
     }
 
     private fun openAppIntent(): PendingIntent = PendingIntent.getActivity(

@@ -99,9 +99,9 @@ class AppContainer(context: Context) {
         scope.launch { repository.setHandVisible(visible) }
     }
 
-    /** Persists config changes on the process scope so service teardown cannot cancel them. */
-    fun updateConfig(config: ClickerConfig) {
-        scope.launch { repository.updateConfig(config) }
+    /** Persists config changes atomically on the process scope so service teardown cannot cancel them. */
+    fun editConfig(transform: (ClickerConfig) -> ClickerConfig) {
+        scope.launch { repository.editConfig(transform) }
     }
 
     /** Persists bubble coordinates on the process scope so service teardown cannot cancel them. */

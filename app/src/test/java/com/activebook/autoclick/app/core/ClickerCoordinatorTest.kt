@@ -694,4 +694,69 @@ class ClickerCoordinatorTest {
         // Left = the page moves left, so the finger swipes from left of centre to the right.
         assertEquals(listOf(ScreenPoint(270f, 960f)), seen)
     }
+
+    @Test
+    fun `running and finished states preserve frozen session action even if config changes`() {
+        val harness = Harness(scrollConfig(stopAfterTaps = 1))
+        harness.coordinator.start()
+        assertEquals(ClickerAction.SCROLL, (harness.state as ClickerState.Running).action)
+
+        val flipped = ClickerConfig.ofSeconds(
+            cellIndex = 4,
+            intervalSeconds = 1,
+            stopAfterTaps = 1,
+            hapticOnTap = true,
+            flashOnTap = true,
+            action = ClickerAction.TAP,
+        )
+        harness.config = flipped
+        harness.coordinator.applyConfig(flipped)
+        assertEquals(ClickerAction.SCROLL, (harness.state as ClickerState.Running).action)
+
+        harness.tickers.single().fire()
+        harness.sink.deliverLatest()
+        val finished = harness.state as ClickerState.Finished
+        assertEquals(ClickerAction.SCROLL, finished.action)
+        assertEquals(1L, finished.tapCount)
+    }
+
+    @Test
+    fun `changing interval mid-run keeps in-flight gesture accounted and prevents overlap`() {
+        val harness = Harness(scrollConfig(stopAfterTaps = 1))
+        harness.coordinator.start()
+        val firstTicker = harness.tickers[0]
+        firstTicker.fire()
+        assertEquals(1, harness.sink.swipes.size)
+
+        // Rebuild ticker while the first swipe is still in flight.
+        val faster = ClickerConfig.ofSeconds(
+            cellIndex = 4,
+            intervalSeconds = 2,
+            stopAfterTaps = 1,
+            hapticOnTap = true,
+            flashOnTap = true,
+            action = ClickerAction.SCROLL,
+        )
+        harness.config = faster
+        harness.coordinator.applyConfig(faster)
+        assertEquals(2, harness.tickers.size)
+        val secondTicker = harness.tickers[1]
+
+        // A stale tick from the retired ticker is ignored completely.
+        firstTicker.fire()
+        assertEquals(1, harness.sink.swipes.size)
+
+        // A tick on the new ticker skips because the first swipe is still in flight.
+        secondTicker.fire()
+        assertEquals(1, harness.sink.swipes.size)
+        assertEquals(TapOutcome.SKIPPED_IN_FLIGHT, (harness.state as ClickerState.Running).lastOutcome)
+        assertEquals(1L, (harness.state as ClickerState.Running).skippedTicks)
+
+        // When the original swipe completes, it still counts and fulfills the budget.
+        harness.sink.deliverLatest()
+        val finished = harness.state as ClickerState.Finished
+        assertEquals(ClickerAction.SCROLL, finished.action)
+        assertEquals(1L, finished.tapCount)
+        assertEquals(1L, finished.skippedTicks)
+    }
 }

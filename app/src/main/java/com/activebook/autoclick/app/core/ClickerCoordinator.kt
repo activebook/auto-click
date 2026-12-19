@@ -30,9 +30,10 @@ import kotlinx.coroutines.flow.asStateFlow
  *   service callbacks) and serialise on [lock].
  * - Ticks arrive on the ticker's own thread; they take [lock] only to read the session and to
  *   publish a state change, never while calling into the accessibility layer.
- * - Every session gets a monotonically increasing generation. Late gesture callbacks compare
- *   their captured generation against the current one, so a callback arriving after Stop can
- *   never resurrect a Running state or bump the counter.
+ * - Every session gets a monotonically increasing [sessionGeneration], and every ticker instance
+ *   gets its own [tickerGeneration]. Late gesture callbacks check only [sessionGeneration], so
+ *   rebuilding the ticker on a mid-run interval change never drops an in-flight gesture, while a
+ *   callback arriving after Stop/Pause/Finish can never resurrect a Running state.
  */
 class ClickerCoordinator(
     private val configProvider: () -> ClickerConfig,
@@ -59,7 +60,8 @@ class ClickerCoordinator(
     val tapEvents: SharedFlow<ScreenPoint> = _tapEvents.asSharedFlow()
 
     private var ticker: Ticker? = null
-    private var generation = 0L
+    private var sessionGeneration = 0L
+    private var tickerGeneration = 0L
     /**
      * Frozen at Start, re-resolved against the live screen area on every tick. Cells and exact
      * points therefore travel through the identical resolver, guard checks included.
@@ -119,8 +121,10 @@ class ClickerCoordinator(
                 }
             }
 
-            generation += 1
-            val sessionGeneration = generation
+            sessionGeneration += 1
+            tickerGeneration += 1
+            val activeSession = sessionGeneration
+            val activeTicker = tickerGeneration
             sessionTarget = config.target
             sessionAction = config.action
             sessionDirection = config.scrollDirection
@@ -134,9 +138,10 @@ class ClickerCoordinator(
             skippedTicks.set(0)
             inFlight.set(false)
 
-            val newTicker = tickerFactory(sessionIntervalMs) { onTick(sessionGeneration) }
+            val newTicker = tickerFactory(sessionIntervalMs) { onTick(activeTicker, activeSession) }
             ticker = newTicker
             _state.value = ClickerState.Running(
+                action = sessionAction,
                 startedAtUptime = startedAtUptime,
                 tapCount = 0,
                 skippedTicks = 0,
@@ -153,7 +158,8 @@ class ClickerCoordinator(
         synchronized(lock) {
             val oldTicker = ticker
             ticker = null
-            generation += 1
+            sessionGeneration += 1
+            tickerGeneration += 1
             paused = false
             inFlight.set(false)
             oldTicker?.stop()
@@ -166,7 +172,8 @@ class ClickerCoordinator(
         synchronized(lock) {
             val oldTicker = ticker ?: return
             ticker = null
-            generation += 1
+            sessionGeneration += 1
+            tickerGeneration += 1
             inFlight.set(false)
             paused = true
             oldTicker.stop()
@@ -184,9 +191,12 @@ class ClickerCoordinator(
                 return
             }
             paused = false
-            generation += 1
-            val sessionGeneration = generation
-            val newTicker = tickerFactory(sessionIntervalMs) { onTick(sessionGeneration) }
+            sessionGeneration += 1
+            tickerGeneration += 1
+            val activeSession = sessionGeneration
+            val activeTicker = tickerGeneration
+            inFlight.set(false)
+            val newTicker = tickerFactory(sessionIntervalMs) { onTick(activeTicker, activeSession) }
             ticker = newTicker
             publishRunningLocked()
             newTicker.start()
@@ -235,10 +245,12 @@ class ClickerCoordinator(
             sessionIntervalMs = config.intervalMs
 
             val previousTicker = ticker
-            generation += 1
-            val sessionGeneration = generation
-            inFlight.set(false)
-            val newTicker = tickerFactory(sessionIntervalMs) { onTick(sessionGeneration) }
+            // Bump only tickerGeneration: an already-dispatched gesture belongs to the same
+            // sessionGeneration and must finish counting against the budget without overlap.
+            tickerGeneration += 1
+            val activeSession = sessionGeneration
+            val activeTicker = tickerGeneration
+            val newTicker = tickerFactory(sessionIntervalMs) { onTick(activeTicker, activeSession) }
             ticker = newTicker
             previousTicker?.stop()
             publishRunningLocked()
@@ -284,11 +296,11 @@ class ClickerCoordinator(
         }
     }
 
-    private fun onTick(sessionGeneration: Long) {
+    private fun onTick(expectedTicker: Long, expectedSession: Long) {
         val sink = sinkProvider()
         if (sink == null || !sink.isConnected) {
             synchronized(lock) {
-                if (sessionGeneration == generation) {
+                if (expectedTicker == tickerGeneration && expectedSession == sessionGeneration) {
                     failLocked(FailureReason.SERVICE_DISCONNECTED)
                 }
             }
@@ -297,7 +309,7 @@ class ClickerCoordinator(
 
         var plan: GesturePlan? = null
         synchronized(lock) {
-            if (sessionGeneration != generation) return
+            if (expectedTicker != tickerGeneration || expectedSession != sessionGeneration) return
 
             val area = displayProvider.usableArea()
             if (area.isEmpty) {
@@ -333,7 +345,7 @@ class ClickerCoordinator(
         val accepted = try {
             when (gesture) {
                 is GesturePlan.Press -> sink.tap(gesture.point.x, gesture.point.y, TAP_DURATION_MS) { result ->
-                    onTapResult(sessionGeneration, gesture.point, result)
+                    onTapResult(expectedSession, gesture.point, result)
                 }
                 is GesturePlan.Slide -> sink.swipe(
                     gesture.swipe.from.x,
@@ -343,7 +355,7 @@ class ClickerCoordinator(
                     ScrollGeometry.SWIPE_DURATION_MS,
                 ) { result ->
                     // The flash ring marks where the swipe began (DESIGN §8.3).
-                    onTapResult(sessionGeneration, gesture.swipe.from, result)
+                    onTapResult(expectedSession, gesture.swipe.from, result)
                 }
             }
         } catch (error: RuntimeException) {
@@ -351,9 +363,9 @@ class ClickerCoordinator(
         }
 
         if (!accepted) {
-            inFlight.set(false)
             synchronized(lock) {
-                if (sessionGeneration == generation) {
+                if (expectedSession == sessionGeneration) {
+                    inFlight.set(false)
                     skippedTicks.incrementAndGet()
                     lastOutcome = TapOutcome.SKIPPED_IN_FLIGHT
                     publishRunningLocked()
@@ -366,10 +378,10 @@ class ClickerCoordinator(
      * Arrives on the main thread from the accessibility gesture callback. [point] is the tap point,
      * or the swipe's start point in scroll mode.
      */
-    private fun onTapResult(sessionGeneration: Long, point: ScreenPoint, result: TapResult) {
+    private fun onTapResult(expectedSession: Long, point: ScreenPoint, result: TapResult) {
         synchronized(lock) {
             // A stale callback must not clear the in-flight flag of the *new* session.
-            if (sessionGeneration != generation) return
+            if (expectedSession != sessionGeneration) return
             inFlight.set(false)
 
             when (result) {
@@ -400,11 +412,13 @@ class ClickerCoordinator(
     private fun finishLocked() {
         val oldTicker = ticker
         ticker = null
-        generation += 1
+        sessionGeneration += 1
+        tickerGeneration += 1
         paused = false
         inFlight.set(false)
         oldTicker?.stop()
         _state.value = ClickerState.Finished(
+            action = sessionAction,
             tapCount = tapCount.get(),
             skippedTicks = skippedTicks.get(),
         )
@@ -413,7 +427,8 @@ class ClickerCoordinator(
     private fun failLocked(reason: FailureReason, detail: String? = null) {
         val oldTicker = ticker
         ticker = null
-        generation += 1
+        sessionGeneration += 1
+        tickerGeneration += 1
         paused = false
         inFlight.set(false)
         oldTicker?.stop()
