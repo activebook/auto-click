@@ -19,8 +19,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -47,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
@@ -137,165 +140,205 @@ fun MainScreen(
         )
     }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .verticalScroll(scrollState)
-            .padding(horizontal = 20.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+            .background(MaterialTheme.colorScheme.background),
     ) {
-        Header()
-
-        ControlCard(
-            config = config,
-            state = state,
-            activeAction = activeAction,
-            running = running,
-            canStart = canStart,
-            accessibilityGranted = permissions.accessibility,
-            overlayGranted = permissions.overlay,
-            onStart = onStart,
-            onStop = onStop,
-            onActionSelected = onActionSelected,
-            onOpenAccessibility = onOpenAccessibility,
-            onOpenOverlay = onEnableOverlay,
-        )
-
-        if (!allPermissions) permissionsSection()
-
-        // Always visible (not folded into Advanced) so the hand can be brought back from here
-        // after it was hidden. Hiding stops the run; this switch is the way back (ADR-021).
-        val canShowHand = permissions.overlay && permissions.accessibility
-        SectionCard(
-            title = stringResource(R.string.section_floating_hand_title),
-            subtitle = null,
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                // Edge-to-edge: the scroll viewport is the whole window, and the system-bar
+                // insets are padding *inside* the scroll content. At rest the first card still
+                // clears the status bar, but while scrolling the cards pass behind the
+                // transparent bars instead of being clipped at an invisible boundary. safeDrawing
+                // includes the IME inset, so a focused field can scroll above the keyboard.
+                .verticalScroll(scrollState)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(horizontal = 20.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            SwitchRow(
-                label = stringResource(R.string.switch_show_floating_hand),
-                hint = stringResource(
-                    when {
-                        !permissions.overlay && !permissions.accessibility ->
-                            R.string.hint_needs_both_permissions
-                        !permissions.overlay -> R.string.hint_needs_overlay_permission
-                        !permissions.accessibility -> R.string.hint_needs_accessibility_permission
-                        handVisible -> R.string.hint_hand_shown
-                        else -> R.string.hint_hand_hidden
-                    },
-                ),
-                checked = handVisible && canShowHand,
-                onCheckedChange = onToggleHand,
-                enabled = canShowHand,
-            )
-        }
+            Header()
 
-        // Only the card for the current action is shown; the other is hidden, not dimmed.
-        if (scrolling) {
+            ControlCard(
+                config = config,
+                state = state,
+                activeAction = activeAction,
+                running = running,
+                canStart = canStart,
+                accessibilityGranted = permissions.accessibility,
+                overlayGranted = permissions.overlay,
+                onStart = onStart,
+                onStop = onStop,
+                onActionSelected = onActionSelected,
+                onOpenAccessibility = onOpenAccessibility,
+                onOpenOverlay = onEnableOverlay,
+            )
+
+            if (!allPermissions) permissionsSection()
+
+            // Always visible (not folded into Advanced) so the hand can be brought back from here
+            // after it was hidden. Hiding stops the run; this switch is the way back (ADR-021).
+            val canShowHand = permissions.overlay && permissions.accessibility
             SectionCard(
-                title = stringResource(R.string.section_scroll_title),
-                subtitle = stringResource(R.string.section_scroll_subtitle),
+                title = stringResource(R.string.section_floating_hand_title),
+                subtitle = null,
             ) {
-                DirectionRow(
-                    selected = config.scrollDirection,
-                    onSelect = onScrollDirection,
+                SwitchRow(
+                    label = stringResource(R.string.switch_show_floating_hand),
+                    hint = stringResource(
+                        when {
+                            !permissions.overlay && !permissions.accessibility ->
+                                R.string.hint_needs_both_permissions
+                            !permissions.overlay -> R.string.hint_needs_overlay_permission
+                            !permissions.accessibility -> R.string.hint_needs_accessibility_permission
+                            handVisible -> R.string.hint_hand_shown
+                            else -> R.string.hint_hand_hidden
+                        },
+                    ),
+                    checked = handVisible && canShowHand,
+                    onCheckedChange = onToggleHand,
+                    enabled = canShowHand,
                 )
             }
-        } else {
-            SectionCard(
-                title = stringResource(R.string.section_tap_title),
-                subtitle = stringResource(R.string.section_tap_subtitle),
-            ) {
-                // Compact on purpose: this is an indicator of *where* the tap lands, not a control
-                // surface the size of the screen. A small square next to the description reads faster.
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
+
+            // Only the card for the current action is shown; the other is hidden, not dimmed.
+            if (scrolling) {
+                SectionCard(
+                    title = stringResource(R.string.section_scroll_title),
+                    subtitle = stringResource(R.string.section_scroll_subtitle),
                 ) {
-                    NineGrid(
-                        selectedIndex = config.cellIndex,
-                        onSelect = onCellSelected,
-                        pointMarker = if (config.isExactPoint) config.point else null,
-                        modifier = Modifier.size(120.dp),
+                    DirectionRow(
+                        selected = config.scrollDirection,
+                        onSelect = onScrollDirection,
                     )
-
-                    Spacer(modifier = Modifier.width(14.dp))
-
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (config.isExactPoint) {
-                                stringResource(R.string.target_exact_spot)
-                            } else {
-                                cellLabel(config.cellIndex)
-                            },
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
+                }
+            } else {
+                SectionCard(
+                    title = stringResource(R.string.section_tap_title),
+                    subtitle = stringResource(R.string.section_tap_subtitle),
+                ) {
+                    // Compact on purpose: this is an indicator of *where* the tap lands, not a control
+                    // surface the size of the screen. A small square next to the description reads faster.
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        NineGrid(
+                            selectedIndex = config.cellIndex,
+                            onSelect = onCellSelected,
+                            pointMarker = if (config.isExactPoint) config.point else null,
+                            modifier = Modifier.size(120.dp),
                         )
-                        Text(
-                            text = if (config.isExactPoint) {
-                                stringResource(
-                                    R.string.target_exact_spot_coords,
-                                    percentOf(config.point.x),
-                                    percentOf(config.point.y),
-                                )
-                            } else {
-                                stringResource(R.string.target_cell_center_hint)
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+
+                        Spacer(modifier = Modifier.width(14.dp))
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (config.isExactPoint) {
+                                    stringResource(R.string.target_exact_spot)
+                                } else {
+                                    cellLabel(config.cellIndex)
+                                },
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = if (config.isExactPoint) {
+                                    stringResource(
+                                        R.string.target_exact_spot_coords,
+                                        percentOf(config.point.x),
+                                        percentOf(config.point.y),
+                                    )
+                                } else {
+                                    stringResource(R.string.target_cell_center_hint)
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // Two entries instead of one generic "pick on screen": the mode is decided *before*
+                    // the screen is covered, so the picker never has to ask a question while it is in the
+                    // way of the very thing being picked. The filled one is the live mode.
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        TargetPickButton(
+                            text = stringResource(R.string.button_pick_cell),
+                            active = !config.isExactPoint,
+                            onClick = { onPickTarget(TargetMode.CELL) },
+                            modifier = Modifier.weight(1f),
+                        )
+                        TargetPickButton(
+                            text = stringResource(R.string.button_pick_exact_spot),
+                            active = config.isExactPoint,
+                            onClick = { onPickTarget(TargetMode.POINT) },
+                            modifier = Modifier.weight(1f),
                         )
                     }
                 }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Two entries instead of one generic "pick on screen": the mode is decided *before*
-                // the screen is covered, so the picker never has to ask a question while it is in the
-                // way of the very thing being picked. The filled one is the live mode.
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    TargetPickButton(
-                        text = stringResource(R.string.button_pick_cell),
-                        active = !config.isExactPoint,
-                        onClick = { onPickTarget(TargetMode.CELL) },
-                        modifier = Modifier.weight(1f),
-                    )
-                    TargetPickButton(
-                        text = stringResource(R.string.button_pick_exact_spot),
-                        active = config.isExactPoint,
-                        onClick = { onPickTarget(TargetMode.POINT) },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
             }
+
+            IntervalCard(
+                config = config,
+                activeAction = activeAction,
+                onIntervalSeconds = onIntervalSeconds,
+                onStopAfterTaps = onStopAfterTaps,
+            )
+
+            AdvancedCard(
+                config = config,
+                onHaptics = onHaptics,
+                onFlash = onFlash,
+            )
+
+            // Folded and last only once everything is on — see the note where `permissionsSection` is
+            // defined: while a switch is off this card sits right below Control instead.
+            if (allPermissions) permissionsSection()
+
+            Text(
+                text = stringResource(R.string.privacy_footer),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
         }
 
-        IntervalCard(
-            config = config,
-            activeAction = activeAction,
-            onIntervalSeconds = onIntervalSeconds,
-            onStopAfterTaps = onStopAfterTaps,
-        )
-
-        AdvancedCard(
-            config = config,
-            onHaptics = onHaptics,
-            onFlash = onFlash,
-        )
-
-        // Folded and last only once everything is on — see the note where `permissionsSection` is
-        // defined: while a switch is off this card sits right below Control instead.
-        if (allPermissions) permissionsSection()
-
-        Text(
-            text = stringResource(R.string.privacy_footer),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
+        // Soft scrim behind the transparent status bar: dark icons must stay legible when a
+        // saturated button scrolls underneath. At rest it blends into the page background; while
+        // scrolling it veils the bar and fades out just below it, so content still visibly passes
+        // behind the system bar rather than being clipped at its edge.
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .windowInsetsTopHeight(WindowInsets.statusBars)
+                    .background(MaterialTheme.colorScheme.background.copy(alpha = 0.9f)),
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(24.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                MaterialTheme.colorScheme.background.copy(alpha = 0.9f),
+                                MaterialTheme.colorScheme.background.copy(alpha = 0f),
+                            ),
+                        ),
+                    ),
+            )
+        }
     }
 }
 

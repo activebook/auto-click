@@ -1,8 +1,8 @@
 # CI/CD Plan — AutoClick
 
-**Status: P1 and P2 implemented** in `.github/workflows/ci.yml` and `.github/workflows/release.yml`,
-with the shared artifact check in `scripts/verify-apk.sh`. Decisions taken are recorded at the end of
-§11; P3 (real keystore, Dependabot) is still ahead.
+**Status: P1, P2 and permanent release signing (P3) implemented** in `.github/workflows/ci.yml` and
+`.github/workflows/release.yml`, with the shared artifact check in `scripts/verify-apk.sh`. Decisions
+taken are recorded at the end of §11; Dependabot is still ahead.
 
 Repo: `activebook/auto-click` (public, MIT). Toolchain: AGP 8.13.0, Gradle 8.14.3, Kotlin 2.2.21,
 `compileSdk 36`, JDK 17+ (verified locally with Temurin 21).
@@ -90,7 +90,7 @@ flowchart LR
 |---|---|---|
 | Tag ↔ version guard | `tag=${GITHUB_REF_NAME#v}` vs `versionName` parsed from `app/build.gradle.kts` | Fails fast with a one-line message; prevents `v1.2.1` shipping a `1.2.0` binary |
 | Tag is on `main` | `git merge-base --is-ancestor $GITHUB_SHA origin/main` | No releases from a side branch |
-| Signing | see §6 | Either the real keystore from secrets, or the debug key with an explicit warning in the notes |
+| Signing | restores the permanent release keystore from `RELEASE_*` Actions secrets; see §6 | Fails before building if any of the four secrets is missing — no debug-key fallback in CI |
 | Build | `./gradlew :app:assembleRelease` | R8; the accessibility deep link is already proven to survive it |
 | Verify | `aapt2 dump badging dist/AutoClick-<version>.apk` → version, `minSdk 26`, `targetSdk 36`, no INTERNET | Same invariants as §5.2, on the release artifact |
 | Checksums | `sha256sum dist/*.apk > SHA256SUMS.txt` | Attached to the release; the local file already has a recorded hash |
@@ -104,41 +104,32 @@ run emits a warning when the fallback fires.
 Release notes source: **`docs/releases/<version>.md`**, written when the version is bumped and
 reviewed like code. A missing notes file fails the job rather than publishing an empty release.
 
-## 6. Signing: two options
+## 6. Signing: permanent release keystore
 
-| | A. Debug key (today) | B. Real keystore in secrets (recommended) |
-|---|---|---|
-| Setup | none | `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD` in Actions secrets |
-| How | AGP falls back to the debug keystore when `keystore.properties` is absent | CI decodes base64 into `$RUNNER_TEMP/autoclick.jks` and writes a **git-ignored** `keystore.properties` at the repo root before building |
-| Install over existing | only if CI carries **this** machine's debug key (see §6.1) — a runner's own debug key cannot | only with the same key as previous builds |
-| Store-grade | no | yes, once the key is generated and **backed up outside the repo** |
-| Risk | anyone can produce a same-key build | losing the key means users must uninstall to take an update |
+Published releases are signed with the permanent release keystore (`CN=AutoClick, O=activebook`),
+not with a debug key. Four Actions secrets hold the material: `RELEASE_KEYSTORE_BASE64`,
+`RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`.
 
-`keystore.properties`, `*.jks` and `*.keystore` are already ignored; the CI step writes them into a
-temporary path and never commits them. The base64 secret is never printed — the decode step masks the
-value and the file is deleted in an `always()` step.
+The release job decodes the keystore to `release-ci.keystore` at the repo root, writes a git-ignored
+`keystore.properties` pointing at it, runs `./gradlew :app:assembleRelease`, and deletes both files
+in an `always()` step. `keystore.properties`, `*.jks` and `*.keystore` are git-ignored; the base64
+secret is never printed. If any of the four secrets is missing the job fails before building.
 
-Recommendation: **start with A** (keeps today's install behaviour and needs zero setup), and move to
-B when the app stops being a personal tool. Switching later is a one-time uninstall on the phone.
+Evidence (`v1.8.0`, run
+[50424654067](https://github.com/activebook/auto-click/actions/runs/50424654067)): the published
+`AutoClick-1.8.0.apk` reports signer `CN=AutoClick, O=activebook`, certificate SHA-256
+`3e:58:9e:ff:…:a6:6d:af` — identical to the local release keystore and to the build installed on the
+phone, so updates install in place.
 
-### 6.1 What A actually requires — verified, not assumed
+The debug APK built by `ci.yml` is signed with the runner's throwaway debug key. It is a test
+artifact only (14-day retention) and is never published.
 
-A debug keystore is generated **per machine** (`~/.android/debug.keystore`). The first CI-built
-release was therefore signed by a completely different key than the build installed on the phone:
+Local caveat: `app/build.gradle.kts` still falls back to the debug signing config when
+`keystore.properties` is absent. A local `./gradlew :app:assembleRelease` without that file
+therefore produces a release-named APK signed with the debug key. The CI release path always writes
+`keystore.properties` from secrets, so this cannot affect published artifacts.
 
-```
-runner build   cert SHA-256 1f:b2:5e:24:…   -> INSTALL_FAILED_UPDATE_INCOMPATIBLE over the install
-local  build   cert SHA-256 d9:fd:76:0f:…   -> the cert actually on the device
-```
-
-So "debug key" alone is not enough for a release channel; it has to be **one specific debug key**.
-The pipeline therefore stores it as the repository secret `DEBUG_KEYSTORE_BASE64` (base64 of
-`~/.android/debug.keystore`, alias `androiddebugkey`, password `android`), decodes it to
-`debug-ci.keystore` at the repo root, writes a `keystore.properties` next to it (both git-ignored),
-builds, and deletes both in an `always()` step. If the secret is missing the job still builds, but
-says so in a warning and the artifact is not installable over an existing copy.
-
-Two other facts, measured rather than hoped for:
+### 6.1 Measured facts
 
 - Builds from the same commit are **not byte-identical** (zip timestamps differ), so the release hash
   changes between runs. `SHA256SUMS.txt` is therefore published per run and asserted against the
@@ -172,7 +163,7 @@ Two other facts, measured rather than hoped for:
 |---|---|---|---|
 | **P1** | `ci.yml`: `check` + `assemble` on PR and `main`, artifacts, invariants | A deliberately broken test turns the PR red; a clean PR is green in < 8 min | 1 workflow file, ~1 h incl. debugging runner SDK 36 |
 | **P2** | `release.yml`: tag guard, release build, publish, checksums, notes file | Re-tagging `v1.2.0` on a scratch tag publishes assets identical (hash-equal) to the hand-cut release | 1 workflow + `docs/releases/1.2.0.md` |
-| **P3** | Signed releases (option B), Dependabot for Gradle + Actions, weekly schedule | A signed APK installs over the previous one; a dependency PR runs the full gate | ~1 h, needs the keystore decision |
+| **P3** | Signed releases (permanent keystore) — **done**; Dependabot for Gradle + Actions and weekly schedule — pending | A signed APK installs over the previous one; a dependency PR runs the full gate | done for signing (see §6) |
 | **P4** | Optional: CodeQL (Kotlin), `gradle/actions/dependency-submission`, SHA-pinned actions, build provenance | Supply-chain posture review passes | optional |
 
 ## 10. Risks and mitigations
@@ -184,7 +175,7 @@ Two other facts, measured rather than hoped for:
 | Cold Gradle build exceeds the 6 h job cap | very low | `setup-gradle` cache; the whole build is ~2 min warm |
 | Actions minutes | none | Public repo → standard runners are free; caching is politeness, not budget |
 | A workflow edit weakens a gate silently | low | `.github/**` changes are reviewed like code; each guard fails loudly with a message naming itself |
-| Debug-key releases mistaken for store-grade | medium | The release body states the signing key in one line; README says the same |
+| Published release accidentally signed with the debug key | low | Release job fails if any of the four `RELEASE_*` secrets is missing; v1.8.0 asset cert verified against the permanent keystore (§6) |
 | Tag pushed for an abandoned version | low | Tag guard + `main`-ancestor check + manual `workflow_dispatch` as the only re-publish path |
 
 ## 11. Decisions
@@ -196,15 +187,15 @@ Two other facts, measured rather than hoped for:
    tests + lint + artifact and add them in P2?
 4. **Dependabot:** enable now (weekly Gradle + Actions PRs), or wait until the pipeline is stable?
 
-My recommendation: **A → auto-publish on tag → invariants from day one → Dependabot in P3.** The
-invariants are two seconds each and they are the only automated defence of the app's privacy claim;
-everything else can wait.
+Initial recommendation: **A → auto-publish on tag → invariants from day one → Dependabot in P3.**
+The final decision was **B** (permanent release keystore, §6); the rest held. The invariants are two
+seconds each and they are the only automated defence of the app's privacy claim.
 
 ### Decisions taken
 
 | Question | Decision |
 |---|---|
-| Signing | **A — debug key**, supplied to CI as the `DEBUG_KEYSTORE_BASE64` secret so CI builds carry the same cert as local builds (§6.1) |
+| Signing | **B — permanent release keystore** in Actions secrets (`RELEASE_KEYSTORE_BASE64`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`); published releases never use the debug key (§6) |
 | Publish trigger | **Any `v*.*.*` tag publishes automatically.** `workflow_dispatch` exists only for a re-run / verification, with a `publish` toggle defaulting to off |
 | Invariants in P1 | **Yes — all three** (no INTERNET + designed permissions only, version match, `dist/` holds only the current version) |
 | Dependabot | **P3**, not now |
@@ -219,6 +210,7 @@ everything else can wait.
 | [44305203342](https://github.com/activebook/auto-click/actions/runs/44305203342) | `release` dry-run (`publish=false`): tag↔version guard, trunk guard, notes fallback, R8 build, artifact verified — nothing published |
 | [44305860615](https://github.com/activebook/auto-click/actions/runs/44305860615) | Existing release → `gh release upload --clobber` + notes edit; `SHA256SUMS.txt` added |
 | [44306991417](https://github.com/activebook/auto-click/actions/runs/44306991417) | Build signed with the project's key: cert `d9:fd:76:0f:…`, identical to the installed app |
+| [50424654067](https://github.com/activebook/auto-click/actions/runs/50424654067) | `v1.8.0` published with the permanent release keystore: downloaded APK signer `CN=AutoClick, O=activebook`, SHA-256 `3e:58:9e:ff:…:a6:6d:af`, not the Android debug key |
 | — | `adb install -r` of the resulting asset over the installed build: `Success`, `lastUpdateTime` moved to 20:48 |
 
 Three failures were found and fixed on the way, each a real design lesson rather than a typo:
