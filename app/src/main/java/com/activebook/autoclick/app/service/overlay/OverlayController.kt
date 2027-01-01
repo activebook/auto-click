@@ -12,6 +12,7 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.view.Gravity
 import android.view.View
+import android.view.ViewTreeObserver
 import android.view.WindowManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableLongStateOf
@@ -53,7 +54,9 @@ import kotlinx.coroutines.launch
  *   `AutoClickAccessibilityService` (so overlays appear immediately even over Settings screens that
  *   force-hide non-system overlays), falling back to `TYPE_APPLICATION_OVERLAY` otherwise.
  * - bubble: 40dp, `FLAG_NOT_FOCUSABLE` (never steals IME or back), draggable, snaps to an edge.
- * - panel: separate window, created only while expanded, `WRAP_CONTENT` height.
+ * - panel: separate window, created only while expanded, `WRAP_CONTENT` both ways
+ *   (controls ≈ 136 dp wide with no tray, settings 200 dp), kept alive briefly for the
+ *   collapse animation.
  * - crosshair: `FLAG_NOT_TOUCHABLE`, invisible until a tap lands.
  *
  * Every WindowManager call happens on the main thread. The guard reads cached screen bounds
@@ -82,8 +85,10 @@ class OverlayController(
 
     private val density = context.resources.displayMetrics.density
     private val bubbleSizePx = (40 * density).toInt()
-    private val panelWidthPx = (200 * density).toInt()
-    private val panelEstimateHeightPx = (56 * density).toInt()
+    private val controlsEstimateWidthPx = (136 * density).toInt()
+    private val controlsEstimateHeightPx = (40 * density).toInt()
+    private val settingsWidthPx = (200 * density).toInt()
+    private val settingsEstimateHeightPx = (300 * density).toInt()
     private val crosshairSizePx = (30 * density).toInt()
     private val hidePopoverSizePx = (44 * density).toInt()
     private val edgeMarginPx = (4 * density).toInt()
@@ -124,28 +129,45 @@ class OverlayController(
     private var dragDownScreenY = 0f
 
     private val panelModeState = mutableStateOf<PanelMode>(PanelMode.CONTROLS)
+    private val panelClosingState = mutableStateOf(false)
+
+    /** True between a layout-driven reposition and the next traversal; skips drawing the stale frame. */
+    private var panelRepositionPending = false
+
+    private val panelPreDrawListener = ViewTreeObserver.OnPreDrawListener {
+        if (!panelRepositionPending) return@OnPreDrawListener true
+        panelRepositionPending = false
+        false
+    }
+
+    /**
+     * Re-centres (and re-anchors horizontally) whenever the open panel's measured size changes,
+     * e.g. on initial attach or when switching Tap/Scroll or showing an error line. The window stays
+     * `WRAP_CONTENT` both ways so dynamic resizes are never clipped; when `(x, y)` shifts,
+     * [panelPreDrawListener] skips drawing the stale frame until the reposition traversal settles.
+     */
+    private val panelLayoutListener = View.OnLayoutChangeListener { view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+        if (!panelExpanded || panelView !== view || panelClosingState.value) return@OnLayoutChangeListener
+        if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) {
+            val params = panelParams ?: return@OnLayoutChangeListener
+            val width = (right - left).takeIf { it > 0 } ?: return@OnLayoutChangeListener
+            val height = (bottom - top).takeIf { it > 0 } ?: return@OnLayoutChangeListener
+            val (x, y) = panelPosition(width, height)
+            if (params.x != x || params.y != y) {
+                params.x = x
+                params.y = y
+                panelRepositionPending = true
+                runCatching { windowManager.updateViewLayout(view, params) }
+                view.post { if (panelView === view) updateBoundsNow() }
+            }
+            updateBoundsNow()
+        }
+    }
+
     private val configState = mutableStateOf<ClickerConfig>(ClickerConfig.Default)
 
     /** Throttles panel relayout during a drag; see [dragBubbleTo]. */
     private var lastPanelRefreshAt = 0L
-
-    /**
-     * Re-anchors the panel every time its measured height changes.
-     *
-     * The panel window is `WRAP_CONTENT` in height, so switching between the controls and the
-     * settings page (a 130dp vs a 298dp layout) grows or shrinks the window *downward from a fixed
-     * `params.y`* — the window then no longer sits beside the hand, it sits beside where the hand
-     * was. A one-shot `post { refinePanelPosition() }` was not enough: composition and measure
-     * happen a frame later than the post, so it read the previous height and "fixed" nothing.
-     * Listening for the real layout change is the only reliable signal, and it also covers every
-     * other height change (the status line wrapping to two lines, a font-scale change).
-     */
-    private val panelLayoutListener = View.OnLayoutChangeListener { view, _, top, _, bottom, _, oldTop, _, oldBottom ->
-        if (!panelExpanded || panelView !== view) return@OnLayoutChangeListener
-        if (bottom - top == oldBottom - oldTop) return@OnLayoutChangeListener
-        refinePanelPosition()
-        updateBoundsNow()
-    }
 
     private var observing = false
     private var boundsUpdateScheduled = false
@@ -189,7 +211,7 @@ class OverlayController(
         observeJobs = emptyList()
         observing = false
         dismissHidePopover()
-        collapsePanel()
+        removePanelNow()
         removeCrosshair()
         bubbleView?.let { view -> runCatching { windowManager.removeView(view) } }
         bubbleView = null
@@ -377,10 +399,7 @@ class OverlayController(
                         if (snapAnimator === animation) snapAnimator = null
                         if (cancelled || bubbleView !== view) return
                         persistBubblePosition(params.x, params.y)
-                        if (panelExpanded) {
-                            refreshPanelPlacement()
-                            refinePanelPosition()
-                        }
+                        if (panelExpanded) refreshPanelPlacement()
                         updateBoundsNow()
                     }
                 })
@@ -401,13 +420,13 @@ class OverlayController(
      * wrap-content windows, so the panel has to be re-anchored once the new height is measured.
      */
     private fun toggleSettingsPanel() {
-        panelModeState.value = if (panelModeState.value == PanelMode.CONTROLS) {
-            PanelMode.SETTINGS
-        } else {
+        if (!panelExpanded || panelClosingState.value) return
+        val next = if (panelModeState.value == PanelMode.SETTINGS) {
             PanelMode.CONTROLS
+        } else {
+            PanelMode.SETTINGS
         }
-        // No manual repositioning here: the new layout measures a frame later and
-        // [panelLayoutListener] re-anchors the window when it does.
+        showPanel(next)
     }
 
     private fun updateConfig(transform: (ClickerConfig) -> ClickerConfig) {
@@ -422,15 +441,38 @@ class OverlayController(
 
     private fun expandPanel() {
         if (panelView != null) return
+        showPanel(PanelMode.CONTROLS)
+    }
+
+    /**
+     * Shows the panel window for [targetMode] using a `WRAP_CONTENT` window anchored with the
+     * mode's estimated size before attach.
+     *
+     * `AbstractComposeView` defers composition until attached, so pre-attach `measure()` always
+     * returns 0×0. Instead, the window stays `WRAP_CONTENT` both ways and starts at the estimated
+     * `(x, y)` for [targetMode]; once Compose measures the real size, [panelLayoutListener]
+     * updates `(x, y)` and [panelPreDrawListener] skips drawing the stale pre-reposition frame.
+     */
+    private fun showPanel(targetMode: PanelMode) {
+        if (bubbleParams == null || bubbleView == null) return
+        val area = displayProvider.overlayArea()
+        if (area.isEmpty) return
+
+        // Swap pages by replacing the window outright (no fold-out/in animation between pages).
+        removePanelNow()
+        panelModeState.value = targetMode
+        panelClosingState.value = false
+
         val owner = OverlayLifecycleOwner().also { it.onCreate() }
         val view = composeView(owner) {
             AutoClickTheme {
                 PanelContent(
-                    mode = panelModeState.value,
+                    mode = targetMode,
                     config = configState.value,
                     running = runningState.value,
                     activeAction = activeActionState.value,
                     errorText = errorLineState.value,
+                    closing = panelClosingState.value,
                     onStartStop = {
                         if (runningState.value) {
                             onStopTapping()
@@ -518,8 +560,9 @@ class OverlayController(
             }
         }
 
+        val (estW, estH) = estimatedPanelSize(targetMode)
         val params = WindowManager.LayoutParams(
-            panelWidthPx,
+            WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             windowType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -529,15 +572,18 @@ class OverlayController(
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
+            val (x, y) = panelPosition(estW, estH)
+            this.x = x
+            this.y = y
         }
 
-        computePanelPosition(params)
         try {
             windowManager.addView(view, params)
         } catch (error: RuntimeException) {
             // Window token rejected (service tearing down, permission revoked): stay collapsed
             // instead of crashing the whole service.
             owner.onDestroy()
+            panelModeState.value = PanelMode.CONTROLS
             panelExpanded = false
             return
         }
@@ -546,74 +592,89 @@ class OverlayController(
         panelView = view
         panelParams = params
         panelOwner = owner
+        panelRepositionPending = false
         view.addOnLayoutChangeListener(panelLayoutListener)
-
-        view.alpha = 0f
-        view.animate().alpha(1f).setDuration(120L).start()
-        view.post {
-            refinePanelPosition()
-            updateBoundsNow()
-        }
+        view.viewTreeObserver.addOnPreDrawListener(panelPreDrawListener)
+        updateBoundsNow()
     }
 
+    /**
+     * Animated dismiss: flips the panel into its closing state so the buttons (or the settings
+     * card) fold back, then removes the window once the exit animation has finished. While
+     * closing, further collapse requests are ignored and expandPanel stays blocked because
+     * panelView is still set; the identity check keeps a stale callback from removing a newer
+     * panel after an immediate remove (hide()).
+     */
     private fun collapsePanel() {
         val view = panelView ?: return
+        if (panelClosingState.value) return
+        panelClosingState.value = true
+        view.postDelayed({
+            if (panelView === view) removePanelNow()
+        }, PANEL_COLLAPSE_ANIM_MS)
+    }
+
+    /** Immediate teardown (hide(), page swap, or after the collapse animation). */
+    private fun removePanelNow() {
+        val view = panelView
         val owner = panelOwner
         panelView = null
         panelParams = null
         panelOwner = null
         panelExpanded = false
         panelBounds = null
+        panelRepositionPending = false
+        panelClosingState.value = false
         panelModeState.value = PanelMode.CONTROLS
-        view.removeOnLayoutChangeListener(panelLayoutListener)
-        view.animate().cancel()
-        runCatching { windowManager.removeView(view) }
+        if (view != null) {
+            view.removeOnLayoutChangeListener(panelLayoutListener)
+            val vto = view.viewTreeObserver
+            if (vto.isAlive) vto.removeOnPreDrawListener(panelPreDrawListener)
+            view.animate().cancel()
+            runCatching { windowManager.removeView(view) }
+        }
         owner?.onDestroy()
     }
 
-    private fun computePanelPosition(params: WindowManager.LayoutParams) {
-        val bubble = bubbleParams ?: return
-        val area = displayProvider.overlayArea()
-        if (area.isEmpty) return
-
-        val bubbleCenterX = bubble.x + bubbleSizePx / 2f
-        val preferredX = if (bubbleCenterX < area.center.x) {
-            bubble.x + bubbleSizePx + gapPx
-        } else {
-            bubble.x - panelWidthPx - gapPx
-        }
-        params.x = preferredX
-            .coerceIn(area.left.toInt(), max(area.left.toInt(), (area.right - panelWidthPx).toInt()))
-        // The controls page is ~130dp tall, the settings page ~298dp. Anchoring on the 56dp
-        // estimate is fine before the first measure and wrong forever after: dragging the hand
-        // with the settings page open left the panel 285px off-centre. Use the measured height
-        // whenever there is one, and let the layout listener keep it fresh.
-        val panelHeight = panelView?.height?.takeIf { it > 0 } ?: panelEstimateHeightPx
-        params.y = (bubble.y + bubbleSizePx / 2f - panelHeight / 2f).toInt()
-            .coerceIn(area.top.toInt(), max(area.top.toInt(), (area.bottom - panelHeight).toInt()))
+    private fun estimatedPanelSize(mode: PanelMode): Pair<Int, Int> = when (mode) {
+        PanelMode.CONTROLS -> controlsEstimateWidthPx to controlsEstimateHeightPx
+        PanelMode.SETTINGS -> settingsWidthPx to settingsEstimateHeightPx
     }
 
-    private fun refinePanelPosition() {
-        val view = panelView ?: return
-        val params = panelParams ?: return
-        val bubble = bubbleParams ?: return
-        val area = displayProvider.overlayArea()
-        if (area.isEmpty) return
-
-        val measuredHeight = view.height.takeIf { it > 0 } ?: return
-        val y = (bubble.y + bubbleSizePx / 2f - measuredHeight / 2f).toInt()
-            .coerceIn(area.top.toInt(), max(area.top.toInt(), (area.bottom - measuredHeight).toInt()))
-        if (params.y != y) {
-            params.y = y
-            runCatching { windowManager.updateViewLayout(view, params) }
-        }
+    /**
+     * The single placement rule for the panel relative to the hand (see [PanelPlacement.position]).
+     * Used with mode-estimated size before attach and with real measured size on layout changes
+     * and drags.
+     */
+    private fun panelPosition(panelWidth: Int, panelHeight: Int): Pair<Int, Int> {
+        val bubble = bubbleParams ?: return 0 to 0
+        val bubbleRect = ScreenRect(
+            left = bubble.x.toFloat(),
+            top = bubble.y.toFloat(),
+            right = (bubble.x + bubbleSizePx).toFloat(),
+            bottom = (bubble.y + bubbleSizePx).toFloat(),
+        )
+        return PanelPlacement.position(
+            bubble = bubbleRect,
+            area = displayProvider.overlayArea(),
+            panelWidth = panelWidth,
+            panelHeight = panelHeight,
+            gap = gapPx,
+        )
     }
 
     private fun refreshPanelPlacement() {
         val view = panelView ?: return
         val params = panelParams ?: return
-        computePanelPosition(params)
-        runCatching { windowManager.updateViewLayout(view, params) }
+        if (panelClosingState.value) return
+        val w = view.width.takeIf { it > 0 } ?: return
+        val h = view.height.takeIf { it > 0 } ?: return
+        val (x, y) = panelPosition(w, h)
+        if (params.x != x || params.y != y) {
+            params.x = x
+            params.y = y
+            runCatching { windowManager.updateViewLayout(view, params) }
+        }
     }
 
     // ---------------------------------------------------------------- hide popover
@@ -921,3 +982,6 @@ private const val PANEL_FOLLOW_INTERVAL_MS = 48L
 
 /** Grace period after Start before the panel folds itself away. */
 private const val PANEL_AUTOMINIMIZE_DELAY_MS = 160L
+
+/** How long the panel window outlives the collapse animation (longest fold-back is 125 ms). */
+private const val PANEL_COLLAPSE_ANIM_MS = 140L

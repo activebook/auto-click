@@ -1,7 +1,9 @@
 package com.activebook.autoclick.app.ui.overlay
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -10,6 +12,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,6 +22,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -35,6 +40,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.res.stringResource
@@ -53,6 +59,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.text.font.FontWeight
 import com.activebook.autoclick.app.R
 import com.activebook.autoclick.app.domain.model.ClickerAction
@@ -70,6 +77,16 @@ import com.activebook.autoclick.app.ui.components.StopGlyph
 
 /** Hold this long without moving to raise the hide popover (system long-press is ~500 ms). */
 private const val HAND_LONG_PRESS_MS = 400L
+
+/**
+ * Controls-page buttons pop in one after another (left to right) and fold back in reverse.
+ * The longest fold-back is 2 * STAGGER_OUT + EXIT = 125 ms; the controller removes the panel
+ * window a little after that (PANEL_COLLAPSE_ANIM_MS) so the exit is never clipped.
+ */
+private const val PANEL_BUTTON_ENTER_MS = 170
+private const val PANEL_BUTTON_EXIT_MS = 95
+private const val PANEL_BUTTON_STAGGER_IN_MS = 35L
+private const val PANEL_BUTTON_STAGGER_OUT_MS = 15L
 
 /**
  * The hide popover is the one deliberately dark control: a small "put it away" affordance that
@@ -339,6 +356,7 @@ fun PanelContent(
     running: Boolean,
     activeAction: ClickerAction,
     errorText: String?,
+    closing: Boolean,
     onStartStop: () -> Unit,
     onToggleSettings: () -> Unit,
     onCollapse: () -> Unit,
@@ -349,91 +367,112 @@ fun PanelContent(
     onIntervalChange: (Int) -> Unit,
 ) {
     if (mode == PanelMode.SETTINGS) {
+        // The settings page still wears its card; when the panel is being dismissed it fades
+        // and shrinks slightly so it matches the controls' fold-back instead of popping out.
+        val exit = remember { Animatable(1f) }
+        LaunchedEffect(closing) {
+            if (closing) {
+                exit.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(durationMillis = PANEL_BUTTON_EXIT_MS, easing = FastOutLinearInEasing),
+                )
+            }
+        }
         SettingsPanel(
             config = config,
             running = running,
             activeAction = activeAction,
+            errorText = errorText,
             onSelectCell = onSelectCell,
             onActionSelected = onActionSelected,
             onScrollDirection = onScrollDirection,
             onIntervalChange = onIntervalChange,
-            onDone = onToggleSettings,
+            onStartStop = onStartStop,
             onOpenApp = onOpenApp,
+            modifier = Modifier.graphicsLayer {
+                alpha = exit.value
+                val scale = 0.94f + 0.06f * exit.value
+                scaleX = scale
+                scaleY = scale
+            },
         )
         return
     }
 
     val activeScrolling = activeAction == ClickerAction.SCROLL
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
-    ) {
-        Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                PanelButton(
-                    description = stringResource(
-                        when {
-                            running && activeScrolling -> R.string.button_stop_scrolling
-                            running -> R.string.button_stop_tapping
-                            activeScrolling -> R.string.button_start_scrolling
-                            else -> R.string.button_start_tapping
-                        },
-                    ),
-                    containerColor = if (running) {
-                        MaterialTheme.colorScheme.error
-                    } else {
-                        MaterialTheme.colorScheme.primary
+    // No background tray on the controls page: the three buttons float directly over the app,
+    // so the panel window is only as wide as the buttons themselves (136 dp instead of a 200 dp
+    // card). Expand = staggered pop-in; collapse = quick reverse fold-back (driven by `closing`).
+    Column {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PanelButton(
+                description = stringResource(
+                    when {
+                        running && activeScrolling -> R.string.button_stop_scrolling
+                        running -> R.string.button_stop_tapping
+                        activeScrolling -> R.string.button_start_scrolling
+                        else -> R.string.button_start_tapping
                     },
-                    contentColor = if (running) {
-                        MaterialTheme.colorScheme.onError
-                    } else {
-                        MaterialTheme.colorScheme.onPrimary
-                    },
-                    onClick = onStartStop,
-                ) { color ->
-                    if (running) StopGlyph(color = color) else PlayGlyph(color = color)
-                }
-
-                PanelButton(
-                    description = stringResource(R.string.overlay_cd_settings),
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    onClick = onToggleSettings,
-                ) { color -> SlidersGlyph(color = color) }
-
-                // An X, not a chevron. A chevron reads as "there is more below me" — the wrong
-                // promise for a panel that has nothing below it; the third button closes the panel
-                // and leaves the hand, which is exactly what an X means.
-                PanelButton(
-                    description = stringResource(R.string.overlay_cd_close_panel),
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    onClick = onCollapse,
-                ) { color -> CloseGlyph(color = color) }
+                ),
+                containerColor = if (running) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.primary
+                },
+                contentColor = if (running) {
+                    MaterialTheme.colorScheme.onError
+                } else {
+                    MaterialTheme.colorScheme.onPrimary
+                },
+                onClick = onStartStop,
+                closing = closing,
+                order = 0,
+            ) { color ->
+                if (running) StopGlyph(color = color) else PlayGlyph(color = color)
             }
 
-            // Only a failure gets a line here. A permanent "Idle · Row 2, column 2 · every 1s"
-            // repeated what the play button and the settings page already show, and it made the
-            // panel taller for no information.
-            if (errorText != null) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = errorText,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.error,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                )
-            }
+            PanelButton(
+                description = stringResource(R.string.overlay_cd_settings),
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                onClick = onToggleSettings,
+                closing = closing,
+                order = 1,
+            ) { color -> SlidersGlyph(color = color) }
+
+            // An X, not a chevron. A chevron reads as "there is more below me" — the wrong
+            // promise for a panel that has nothing below it; the third button closes the panel
+            // and leaves the hand, which is exactly what an X means.
+            PanelButton(
+                description = stringResource(R.string.overlay_cd_close_panel),
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                onClick = onCollapse,
+                closing = closing,
+                order = 2,
+            ) { color -> CloseGlyph(color = color) }
+        }
+
+        // Only a failure gets a line here. With no tray behind it, the line carries its own
+        // small surface chip so it stays legible over whatever app is underneath.
+        if (errorText != null) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = errorText,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .widthIn(max = 200.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
+            )
         }
     }
 }
@@ -444,14 +483,41 @@ private fun PanelButton(
     containerColor: Color,
     contentColor: Color,
     onClick: () -> Unit,
+    closing: Boolean,
+    order: Int,
     glyph: @Composable (Color) -> Unit,
 ) {
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(closing) {
+        if (!closing) {
+            delay(order * PANEL_BUTTON_STAGGER_IN_MS)
+            progress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = PANEL_BUTTON_ENTER_MS, easing = LinearOutSlowInEasing),
+            )
+        } else {
+            delay((2 - order) * PANEL_BUTTON_STAGGER_OUT_MS)
+            progress.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = PANEL_BUTTON_EXIT_MS, easing = FastOutLinearInEasing),
+            )
+        }
+    }
     Box(
         modifier = Modifier
+            .graphicsLayer {
+                val scale = 0.35f + 0.65f * progress.value
+                scaleX = scale
+                scaleY = scale
+                alpha = progress.value
+            }
             .size(40.dp)
             .clip(CircleShape)
             .background(containerColor)
-            .clickable(onClick = onClick)
+            // Hairline ring: without the tray these circles float over arbitrary app content;
+            // the same primary @25% edge the tray used keeps the mint buttons distinct on white.
+            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f), CircleShape)
+            .clickable(enabled = !closing, onClick = onClick)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
@@ -470,17 +536,20 @@ private fun SettingsPanel(
     config: ClickerConfig,
     running: Boolean,
     activeAction: ClickerAction,
+    errorText: String?,
     onSelectCell: (Int) -> Unit,
     onActionSelected: (ClickerAction) -> Unit,
     onScrollDirection: (ScrollDirection) -> Unit,
     onIntervalChange: (Int) -> Unit,
-    onDone: () -> Unit,
+    onStartStop: () -> Unit,
     onOpenApp: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val openAppDesc = stringResource(R.string.overlay_cd_open_app)
-    val closeSettingsDesc = stringResource(R.string.overlay_cd_close_settings)
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        // The panel window is WRAP_CONTENT now (the controls page is only 136 dp wide), so the
+        // settings page sets its own width instead of relying on the window's width.
+        modifier = modifier.width(200.dp),
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
         tonalElevation = 0.dp,
@@ -502,42 +571,26 @@ private fun SettingsPanel(
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    // Opens the full app: the panel only carries the two knobs you reach for
-                    // mid-session, everything else (permissions, feedback, pick-on-screen) lives
-                    // in the app itself.
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .border(
-                                width = 1.dp,
-                                color = MaterialTheme.colorScheme.outlineVariant,
-                                shape = RoundedCornerShape(12.dp),
-                            )
-                            .clickable(onClick = onOpenApp)
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                            .semantics { contentDescription = openAppDesc },
-                    ) {
-                        Text(
-                            text = stringResource(R.string.overlay_button_open),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
+                // Opens the full app: the panel only carries the two knobs you reach for
+                // mid-session, everything else (permissions, feedback, pick-on-screen) lives
+                // in the app itself.
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .border(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant,
+                            shape = RoundedCornerShape(12.dp),
                         )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.primaryContainer)
-                            .clickable(onClick = onDone)
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                            .semantics { contentDescription = closeSettingsDesc },
-                    ) {
-                        Text(
-                            text = stringResource(R.string.overlay_button_done),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        )
-                    }
+                        .clickable(onClick = onOpenApp)
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                        .semantics { contentDescription = openAppDesc },
+                ) {
+                    Text(
+                        text = stringResource(R.string.overlay_button_open),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
                 }
             }
 
@@ -614,6 +667,52 @@ private fun SettingsPanel(
                 }
             }
 
+            // Settings edits are persisted live, so there was nothing for "Done" to commit —
+            // it only swapped pages, forcing a Done -> Play round trip to start from here.
+            // Start/Stop now sits at the bottom of this page and goes through the same
+            // onStartStop path as the controls page: a successful start folds the panel away,
+            // Stop folds it immediately. Running it reads Stop, matching the controls page.
+            Button(
+                onClick = onStartStop,
+                modifier = Modifier.fillMaxWidth().height(40.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                colors = if (running) {
+                    ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    )
+                } else {
+                    ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    )
+                },
+            ) {
+                Text(
+                    text = stringResource(
+                        when {
+                            running && activeAction == ClickerAction.SCROLL -> R.string.button_stop_scrolling
+                            running -> R.string.button_stop_tapping
+                            activeAction == ClickerAction.SCROLL -> R.string.button_start_scrolling
+                            else -> R.string.button_start_tapping
+                        },
+                    ),
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+
+            // A refused start leaves the panel open; its reason must be visible on this page
+            // too, not only on the controls page.
+            if (errorText != null) {
+                Text(
+                    text = errorText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
         }
     }
 }

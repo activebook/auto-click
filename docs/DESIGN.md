@@ -268,9 +268,11 @@ pages and no other chrome.
 
 | Element | Spec |
 |---|---|
-| Window | 200 dp wide, height wraps content, separate overlay window created only while expanded |
-| Card | `RoundedCornerShape(18.dp)`, app `surface` at **α 0.95**, 1 dp `primary` at α 0.25, **no shadow**, no dim-behind. Same white/green language as the app (1.6.5); children use the app theme |
-| Row | Three 40 dp circular buttons, evenly spaced |
+| Window | Wraps content both ways (controls page ≈ 136 × 40 dp), separate overlay window created only while expanded |
+| Card | **No background tray** on the controls page: the three buttons float directly over the app. Each keeps a 1 dp `primary` at α 0.25 hairline ring so the mint buttons stay distinct on white. The settings page keeps its `RoundedCornerShape(18.dp)` `surface` α 0.95 card at 200 dp wide |
+| Row | Three 40 dp circular buttons, 8 dp apart (136 dp total) |
+| Expand / collapse | Buttons pop in staggered left→right (scale 0.35→1 + fade, enter 170 ms, 35 ms stagger); on dismiss they fold back right→left (95 ms, 15 ms stagger) while the window is kept alive 140 ms, then removed. Settings page fades + scales 0.94→1 on dismiss instead |
+| Placement | Hand on right half → panel to its left (`hand.left − 8 dp − panelWidth`); hand on left half → to its right (`hand.right + 8 dp`), vertically centred on the hand and clamped to `overlayArea`. Controls and settings have different widths (136 dp vs 200 dp), so a page swap replaces the `WRAP_CONTENT` window using mode-estimated initial coordinates and a pre-draw reposition gate (`OnLayoutChangeListener` + `OnPreDrawListener`), so its first drawn frame lands at the exact measured `(x, y)` and subsequent size changes re-anchor cleanly |
 | Button 1 | Play / Stop. `primary` / `onPrimary` when idle, `error` / `onError` when running. Semantics follow the action: `Start tapping` / `Stop tapping` or `Start scrolling` / `Stop scrolling` (1.7.0) |
 | Button 2 | Sliders glyph, `primaryContainer` / `onPrimaryContainer` (mint tint). Opens the settings page. Semantics: `Settings` |
 | Button 3 | **Close glyph (X)**, same mint tint. Closes the panel back to the hand. An X, not a chevron: a chevron promises "more below", which the panel does not have. Semantics: `Close panel` |
@@ -290,9 +292,10 @@ they are tapping.
 
 | Element | Spec |
 |---|---|
-| Header | `Settings` (titleSmall, semibold) on the left; `Open` and `Done` pills on the right, 6 dp apart |
+| Header | `Settings` (titleSmall, semibold) on the left; `Open` pill on the right |
 | `Open` | Outlined pill (`1 dp outlineVariant`, `onSurface` label): collapses the panel, then launches the full app |
-| `Done` | Filled `primaryContainer` pill: returns to the controls page |
+| Footer | Full-width 40 dp Start/Stop button: `primary` / `onPrimary` when idle, `error` / `onError` while running. Label follows state and action (`Start tapping` / `Start scrolling` / `Stop tapping` / `Stop scrolling`). Uses the same `onStartStop` path as the controls page — a successful start folds the panel after 160 ms, Stop folds it immediately. A refused start leaves the panel open and shows the reason under the button |
+| Leaving without starting | `Done` removed: settings persist live, so it only swapped pages for a Done → Play round trip. Tap the hand (collapses the panel) or `Open` |
 | **Action** *(1.7.0)* | A compact `Tap ｜ Scroll` two-segment switch under the header (34 dp, `labelMedium`; selected = `primary` / `onPrimary`, unselected = `surfaceVariant` / `onSurfaceVariant`). It sets the same persisted action as the app's Control switch, and is **locked** (dimmed, inert) while running |
 | Target *(Tap)* | A nine-grid, **132 dp** square, centred. In exact mode it carries the same pin at the same fraction and no cell is highlighted; tapping any cell switches back to coarse aiming |
 | Direction *(Scroll)* | `Direction` label + the same single-row `DirectionRow` as the app's **Where to scroll** card (four 32 dp arrow buttons, `← ↑ ↓ →`); selected = filled `primary` with `onPrimary` arrow; tapping a direction applies on the next tick |
@@ -324,7 +327,7 @@ owns the *permission*; this switch owns *visibility*, so the two are not redunda
 
 | Rule | Value |
 |---|---|
-| Horizontal gap | **8 dp** from the hand's disc edge, flipped to the left side when there is no room on the right |
+| Horizontal gap | **8 dp** from the hand's disc edge, flipped to the left side when there is no room on the right. Positioning uses the measured width (controls 136 dp, settings 200 dp), re-anchored on any width or height change |
 | Vertical | Panel is vertically **centred on the hand** (`y = handCentre − panelHeight/2`) |
 | Clamp | Panel is kept inside `overlayArea` (full display width, vertical system-bar insets kept); at the very bottom edge the page is clamped to the screen bottom, which is correct and not a bug |
 | Re-anchor triggers | Mode swap (controls ⇄ settings), any measured height change, drag in flight (throttled to **48 ms**), drag release, edge-snap animation end |

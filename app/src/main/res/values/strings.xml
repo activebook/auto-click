@@ -151,8 +151,6 @@
     <string name="overlay_settings_title">Settings</string>
     <string name="overlay_button_open">Open</string>
     <string name="overlay_cd_open_app">Open the app</string>
-    <string name="overlay_button_done">Done</string>
-    <string name="overlay_cd_close_settings">Close settings</string>
     <string name="overlay_label_direction">Direction</string>
     <string name="overlay_label_target_cell">Target cell</string>
     <string name="overlay_label_every">Every</string>
